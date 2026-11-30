@@ -296,8 +296,9 @@ async function processOutbox() {
           res = await run(tab, lzSendInPage, [uid, it.text, it.image || null]);
         } else {
           const tab = await shopeeTab(true);
-          if (om) { const f = await run(tab, spResolveOrder, [om[1]]); if (!f || f.error) throw new Error((f && f.error) || 'หาห้องแชทไม่ได้'); uid = f.uid; }
-          res = await run(tab, spSendInPage, [uid, it.text, it.image || null]);
+          let want = '';
+          if (om) { const f = await run(tab, spResolveOrder, [om[1]]); if (!f || f.error) throw new Error((f && f.error) || 'หาห้องแชทไม่ได้'); uid = f.uid; want = f.name || ''; }
+          res = await run(tab, spSendInPage, [uid, it.text, it.image || null, want]);
         }
       } catch (e) { res = { error: String(e && e.message || e) }; }
       res = res || { error: 'ไม่มีผลตอบกลับจากหน้าเว็บ' };
@@ -513,7 +514,7 @@ async function spPollInPage(all) {
 
 /* รันในหน้าแชท Shopee (world: MAIN) · ส่งแบบเดียวกับคนพิมพ์: เปิดแชท → ใส่ข้อความในช่องพิมพ์ → Enter
  * ใช้ปุ่ม/ช่องพิมพ์ของหน้าเว็บเอง (ระบบของ Shopee ทำงานตามปกติทุกอย่าง) · ไม่ยุ่งถ้ามีข้อความพิมพ์ค้างอยู่ */
-async function spSendInPage(convId, text, image) {
+async function spSendInPage(convId, text, image, wantName) {
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const fiberProps = el => { const k = Object.keys(el).find(x => x.startsWith('__reactFiber')); let f = k && el[k]; for (let i = 0; i < 8 && f; i++, f = f.return) { const p = f.memoizedProps; if (p && p.conversation && p.conversation.id) return p; } return null; };
   const cells = () => [...document.querySelectorAll('[data-cy^="webchat-conversation-cell-root"]')];
@@ -539,6 +540,25 @@ async function spSendInPage(convId, text, image) {
     if (current() !== String(convId)) return { error: 'เปิดแชทนี้ในหน้า Shopee ไม่ได้' };
     await sleep(800);
   }
+  /* 🛡 กันส่งผิดห้อง (พบจริง 30/11: แถวรายการเปลี่ยนแล้ว แต่ช่องพิมพ์ยังเป็นของห้องเดิม → ข้อความไปขึ้นห้องอื่น)
+   * ต้องเห็นชื่อลูกค้าของห้องนี้ที่หัวแชทด้านขวา + ไม่ใช่ห้องที่ถูกปิด · เช็กซ้ำ 2 รอบห่างกัน ก่อนพิมพ์ */
+  const curCell = () => document.querySelector('[data-cy="webchat-conversation-cell-root-current"]');
+  const nm = String(wantName || (() => { const c = curCell(), p = c && fiberProps(c); return (p && (p.conversation.to_name || '')) || (c ? String(c.innerText || '').split('\n')[0] : ''); })() || '').trim();
+  if (!nm) return { error: 'ตรวจชื่อลูกค้าของห้องแชทนี้ไม่ได้ – ไม่ได้ส่ง (กันส่งผิดห้อง)' };
+  const listW = () => document.querySelector('[data-cy="webchat-conversation-list-wrapper"]');
+  const headerOk = () => {
+    const L = listW(), lr = L && L.getBoundingClientRect();
+    return [...document.querySelectorAll('div,span,a,p,h1,h2,h3')].some(e => !e.childElementCount && e.offsetParent && (e.textContent || '').trim() === nm &&
+      !(L && L.contains(e)) && (!lr || e.getBoundingClientRect().left > lr.right - 5) && e.getBoundingClientRect().top < 200);
+  };
+  const closedChat = () => { const L = listW(); return [...document.querySelectorAll('button,div,span')].some(e => !e.childElementCount && e.offsetParent && /เริ่มต้นการสนทนาใหม่|Start New Chat/i.test(e.textContent || '') && !(L && L.contains(e))); };
+  const ready = () => current() === String(convId) && headerOk() && !!document.querySelector('[data-cy="webchat-conversation-detail-input"] textarea, [data-cy="webchat-conversation-detail-input"] input[type=file]');
+  let okTwice = 0;
+  for (let i = 0; i < 30 && okTwice < 2; i++) {
+    if (current() === String(convId) && headerOk() && closedChat()) return { error: 'ห้องแชทของลูกค้านี้ถูกปิดแล้ว (Shopee ปิดอัตโนมัติ) – ไม่ได้ส่ง · กด "เริ่มต้นการสนทนาใหม่" แล้วแจ้งลูกค้าเองในหน้า Shopee' };
+    okTwice = ready() ? okTwice + 1 : 0; await sleep(500);
+  }
+  if (okTwice < 2) return { error: 'หน้าแชท Shopee ยังไม่แสดงห้องของ ' + nm + ' – ไม่ได้ส่ง (กันส่งผิดห้อง)' };
   if (image) {   // รูป: ใส่ไฟล์ให้ปุ่มแนบรูปของหน้าแชท (เหมือนคนกดเลือกรูป) แล้วรอดูว่ารูปขึ้นในแชทจริง
     const box = document.querySelector('[data-cy="webchat-conversation-detail-input"]');
     const inp = box && [...box.querySelectorAll('input[type=file]')].find(x => /image/.test(x.accept));
@@ -589,10 +609,25 @@ async function spSendInPage(convId, text, image) {
   set.call(ta, text); ta.dispatchEvent(new Event('input', { bubbles: true }));
   await sleep(400);
   if (ta.value !== text) { set.call(ta, ''); ta.dispatchEvent(new Event('input', { bubbles: true })); return { error: 'ใส่ข้อความในช่องพิมพ์ไม่ได้' }; }
+  if (!ready() || closedChat() || ta !== document.querySelector('[data-cy="webchat-conversation-detail-input"] textarea')) {
+    set.call(ta, ''); ta.dispatchEvent(new Event('input', { bubbles: true })); return { error: 'ห้องแชทเปลี่ยนระหว่างส่ง – ไม่ได้ส่ง (กันส่งผิดห้อง)' };
+  }
   ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
   for (let i = 0; i < 25 && ta.value; i++) await sleep(300);
   if (ta.value) { set.call(ta, ''); ta.dispatchEvent(new Event('input', { bubbles: true })); return { error: 'หน้า Shopee ไม่ยอมส่ง (อาจมีหน้าต่างเตือนขึ้น) – ตอบในหน้า Shopee แทน' }; }
-  return { ok: true };
+  // ตรวจว่าข้อความขึ้นในห้องของลูกค้าคนนี้จริง (อ่านจากระบบแชท Shopee)
+  try {
+    const ses = JSON.parse(localStorage.getItem('chat-session') || '{}');
+    const ck = Object.fromEntries(document.cookie.split('; ').map(c => { const i = c.indexOf('='); return [c.slice(0, i), c.slice(i + 1)]; }));
+    const tail = '_uid=' + (ses.user || {}).uid + '&_v=9.1.17&csrf_token=&SPC_CDS_CHAT=' + (ck.SPC_CDS_CHAT || '') + '&x-shop-region=TH&_api_source=webchat';
+    const head = text.trim().slice(0, 25);
+    for (let i = 0; i < 8; i++) {
+      await sleep(1000);
+      const M = await (await fetch('/webchat/api/v1.2/conversations/' + convId + '/messages?shop_id=' + (ses.shop || {}).id + '&offset=0&limit=5&direction=older&biz_id=0&on_message_received=true&' + tail, { credentials: 'include', headers: { Authorization: 'Bearer ' + ses.token } })).json();
+      if ((M || []).some(m => String(m.from_shop_id) === String((ses.shop || {}).id) && JSON.stringify(m.content || m).indexOf(head) >= 0)) return { ok: true };
+    }
+    return { error: '⚠️ กดส่งแล้วแต่ไม่พบข้อความในห้องของ ' + nm + ' – เปิดหน้า Shopee ตรวจว่าไปขึ้นห้องอื่นหรือไม่' };
+  } catch (e) { return { ok: true, warn: 'ตรวจผลไม่ได้' }; }
 }
 /* รันในหน้า Shopee: เลขคำสั่งซื้อ → ผู้ซื้อ → ห้องแชทที่ลูกค้าเคยทักมา (อ่านอย่างเดียว) */
 async function spResolveOrder(orderSn) {
@@ -608,7 +643,7 @@ async function spResolveOrder(orderSn) {
   const convs = await (await fetch('/webchat/api/v1.2/conversations?direction=older&type=all&limit=30&biz_id=0&' + tail, { credentials: 'include', headers: { Authorization: 'Bearer ' + ses.token } })).json();
   const c = (convs || []).find(x => (buyer.user_id && String(x.to_id) === String(buyer.user_id)) || (hit.buyer_name && x.to_name === hit.buyer_name));
   if (!c) return { error: 'ไม่พบห้องแชทของผู้ซื้อ ' + (hit.buyer_name || '') + ' ในแชทล่าสุด 30 ห้อง – แจ้งลูกค้าในแชทเอง' };
-  return { uid: String(c.id) };
+  return { uid: String(c.id), name: String(c.to_name || hit.buyer_name || '') };
 }
 /* รันในหน้า Lazada: รหัสผู้ซื้อ → ห้องแชท (อ่านอย่างเดียว) */
 async function lzResolveBuyer(buyerId) {
