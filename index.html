@@ -554,7 +554,7 @@ function renderProfit() {
     (d.est ? ' · ประมาณ ' + d.est + ' กล่อง' : '') +
     (d.boxes - d.counted > 0 ? ' · <span style="color:#fbbf24;text-decoration:underline">ยังไม่นับ ' + (d.boxes - d.counted) + ' กล่อง (แตะดู)</span>' : '') + ' · ' + d.at + '</div>' +
     (pfShowMiss && d.missing && d.missing.length ? '<div class="sub" style="color:#fbbf24">' + d.missing.map(m => '• ' + m.code + ' – ' + (m.why || 'กำลังคิด')).join('<br>') + '</div>' : '') +
-    (pfShowMiss && T.noCost > 0 ? '<div class="sub" style="color:#fbbf24;margin-top:4px"><b>📭 สินค้าที่ไม่มีต้นทุนใน POS</b> (ใส่ทุนที่ Product คอลัมน์ AE แล้วกำไรจะคิดใหม่ภายใน 6 ชม.)<br>' +
+    (pfShowMiss && T.noCost > 0 ? '<div class="sub" style="color:#fbbf24;margin-top:4px"><b>📭 สินค้าที่ไม่มีต้นทุนใน POS</b> <button type="button" onclick="pfRecost(event)" style="margin:4px 0;padding:4px 10px;border-radius:8px;border:0;background:#2563eb;color:#fff;font-weight:700;cursor:pointer">🔄 คิดต้นทุนใหม่ตอนนี้</button><br>' +
       ((d.noCostList || []).length ? d.noCostList.map(b => b.items.map(x => '• ' + esc(x.s || '(ไม่มีรหัส)') + ' – ' + esc(x.n || '') + (x.q > 1 ? ' ×' + x.q : '') + ' · ขาย ' + pfB(x.a) +
         ' <span style="color:var(--mut)">(' + esc(b.ch || '') + ' ' + esc(b.order || b.code) + ')</span>').join('<br>')).join('<br>')
         : 'กำลังคิดรายการใหม่… แตะอีกครั้งในอีกสักครู่') + '</div>' : '');
@@ -567,6 +567,10 @@ function loadProfit() {
   if (!S.profit || (!IN_GAS && !API_URL)) { renderProfit(); return; }
   callApi('packProfit', {}).then(r => { pfData = r; renderProfit(); if (r.pending) profitSoon(4000); }).catch(() => {});
   pfTimer = setTimeout(() => { if (!document.hidden) loadProfit(); }, 60000);
+}
+function pfRecost(ev) {   // หลังแก้ต้นทุน/รหัสในชีต Product → คิดกล่องที่ไม่มีต้นทุนใหม่ทันที
+  ev.stopPropagation(); const b = ev.target; b.disabled = true; b.textContent = '⏳ กำลังคิดใหม่…';
+  callApi('packProfit', { recost: 1 }).then(r => { pfData = r; renderProfit(); if (r.pending) profitSoon(4000); }).catch(e => { b.disabled = false; b.textContent = '❌ ลองใหม่'; });
 }
 function profitSoon(ms) { if (!S.profit) return; clearTimeout(pfSoon); pfSoon = setTimeout(loadProfit, ms || 2500); }   // หลังรูปกล่องอัปโหลดเสร็จ → อัปเดตกำไร
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.profit) loadProfit(); });
