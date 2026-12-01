@@ -97,9 +97,14 @@ async function runJobs(manual) {
 
 /* ---------- LINE OA (chat.line.biz) · ข้อความที่ร้านตอบในแอป LINE OA (Webhook ไม่ส่งมาให้) + สถานะอ่าน ----------
  * ข้อความจากลูกค้ายังมาทาง Webhook ตามเดิม · ส่วนเสริมส่งเฉพาะ "ข้อความที่ร้านส่ง" + เวลาที่ลูกค้าอ่าน */
-const LN_CHAT = 'https://chat.line.biz/';
+const LN_CHAT = 'https://chat.line.biz/Uf58ceb7e53c67322895f6234d091c553';   // หน้าแชทของบัญชี LINE OA ร้าน (เปิดหน้านี้ ไม่ใช่หน้ารวมบัญชี)
 const LN_CH = { 'C-Store': 'line-cstore', 'KengAmp': 'line-kengamp' };   // ชื่อบัญชี LINE OA → ช่องทางใน Chat Hub
-async function lineTab() { return platTab(u => /^https:\/\/chat\.line\.biz\//.test(u), LN_CHAT, 'LINE OA'); }
+async function lineTab() {
+  const t = await platTab(u => /^https:\/\/chat\.line\.biz\//.test(u), LN_CHAT, 'LINE OA');
+  // แท็บผู้ช่วย (ในกลุ่ม 🧰) อยู่หน้าอื่นของ chat.line.biz (เช่น หน้ารวมบัญชี) → พาไปหน้าแชทของร้าน · แท็บที่ผู้ใช้เปิดเองไม่ยุ่ง
+  try { const g = await ourGroup(t.windowId); if (g && t.groupId === g.id && !String(t.url || '').startsWith(LN_CHAT)) { await chrome.tabs.update(t.id, { url: LN_CHAT }); await waitComplete(t.id); return await chrome.tabs.get(t.id); } } catch (e) { }
+  return t;
+}
 async function pollLineOA(hubUrl) {
   const state = (await store.get('lnState')) || {};
   const tab = await lineTab();

@@ -1,5 +1,5 @@
 {
-  "version": "0.13.2",
+  "version": "0.13.3",
   "zip": "https://kengamp2555.github.io/packing-cam/chathub-ext/chathub-connector.zip",
-  "notes": "Shopee: กันส่งข้อความผิดห้อง (ตรวจชื่อลูกค้าที่หัวแชทก่อนส่ง · ห้องที่ถูกปิดไม่ส่ง · ตรวจว่าข้อความขึ้นห้องถูกต้อง)"
+  "notes": "LINE OA: เปิดหน้าแชทของร้านโดยตรง (chat.line.biz/Uf58…)"
 }
