@@ -103,7 +103,7 @@ a{color:var(--c)}
 <div class="toast" id="toast" hidden></div>
 
 <script>
-/* ===== C-Store หน้าแอดมิน · cs-v1119a · ใส่ลิงก์ Web app เดียวกับ index.html ===== */
+/* ===== C-Store หน้าแอดมิน · cs-v1202a · ใส่ลิงก์ Web app เดียวกับ index.html ===== */
 const CS_API = 'https://script.google.com/macros/s/AKfycbwMV4lEBh4DJDtiCoCkaVEfcz6vxf5WCptzjB2FuHBNKqfYbgJUnAD_yS0kvKwD9dMEIA/exec';
 const API = (function () { try { return localStorage.getItem('cs_api') || CS_API; } catch (e) { return CS_API; } })();
 const $ = id => document.getElementById(id);
@@ -130,7 +130,7 @@ const imgUrl = u => { u = String(u || ''); const m = /drive\.google\.com\/(?:fil
 async function boot() {
   if (/PASTE_WEB_APP_URL/.test(API)) { $('login').hidden = false; $('loginMsg').textContent = 'ยังไม่ได้ใส่ลิงก์ระบบ (CS_API) ในไฟล์ admin.html'; return; }
   if (!KEY) { $('login').hidden = false; return; }
-  try { const r = await api({ action: 'aInit' }); STORE = r.store; SYS = r.sys; $('login').hidden = true; $('app').hidden = false; setCounts(r.counts); showTab('orders'); }
+  try { const r = await api({ action: 'aInit' }); STORE = r.store; SYS = r.sys; $('login').hidden = true; $('app').hidden = false; setCounts(r.counts); if (/#pack=/.test(location.hash)) packFromHash(); else showTab('orders'); }
   catch (e) { $('login').hidden = false; $('loginMsg').textContent = e.message; }
 }
 $('loginBtn').onclick = () => { KEY = $('key').value.trim(); LS.set('cs_key', KEY); boot(); };
@@ -251,7 +251,8 @@ async function stockCut(o) {
   let w = null; try { w = window.open('', 'cstore-lnw'); if (w) w.document.write('<p style="font:16px sans-serif;padding:20px">กำลังเปิด LnwShop…</p>'); } catch (e) { }
   try {
     let r;
-    if (CATA && CATA.items) {   // มีรายการสินค้าในเครื่องแล้ว → ไม่ต้องรอระบบ
+    const hasPack = CATA && CATA.items && o.items.some(l => !l.x && CATA.items.some(x => x.pk && x.s === l.s));
+    if (CATA && CATA.items && !hasPack) {   // มีรายการสินค้าในเครื่องแล้ว → ไม่ต้องรอระบบ (ออเดอร์ที่มีแพ็กย่อยต้องถามระบบเรื่องถุงที่แกะไว้)
       const pm = {}; CATA.items.forEach(it => { const k = String(it.s).toUpperCase().replace(/\s+/g, ''); if (it.pid && !pm[k]) pm[k] = it.pid; });
       r = { base, items: o.items.filter(l => !l.x).map(l => ({ s: l.s, n: l.n, q: l.q, pid: pm[String(l.s).toUpperCase().replace(/\s+/g, '')] || '' })) };
     } else {
@@ -260,10 +261,12 @@ async function stockCut(o) {
       r.base = r.base || base;
     }
     const ok = r.items.filter(i => i.pid), miss = r.items.filter(i => !i.pid), q = {}; ok.forEach(i => { q[i.pid] = (q[i.pid] || 0) + i.q; });
-    const pids = Object.keys(q); if (!pids.length) { if (w && !w.closed) w.close(); M.textContent = '⚠️ สินค้าในออเดอร์ไม่มีรหัส LnwShop (คอลัมน์ AO) – ตัด Stock เอง'; return; }
+    const pkInfo = (r.packs || []).map(x => '🧩 ' + esc(x.s) + ' ใช้ ' + x.used + ' ชิ้น · ถุงที่แกะไว้มี ' + x.open + (x.cut ? ' → แกะถุงใหม่ ' + x.cut + ' (ตัด Stock)' : ' → ไม่ต้องตัด Stock') + ' · เหลือในถุง ' + x.left).join('<br>');
+    const pids = Object.keys(q); if (!pids.length) { if (w && !w.closed) w.close();
+      M.innerHTML = r.packs && r.packs.length && !r.items.length ? pkInfo + '<br><b>ไม่ต้องตัด Stock ที่ LnwShop</b> · กด ✔ ตัดเสร็จแล้ว เพื่อบันทึกว่าใช้จากถุงที่แกะไว้' : '⚠️ สินค้าในออเดอร์ไม่มีรหัส LnwShop (คอลัมน์ AO) – ตัด Stock เอง'; return; }
     const url = r.base + pids.map(encodeURIComponent).join(',') + '#pos=' + pids.map(p => encodeURIComponent(p) + ':' + q[p]).join(',');
     if (w && !w.closed) w.location.href = url; else window.open(url, 'cstore-lnw');
-    M.innerHTML = 'เปิด LnwShop แล้ว: ' + ok.map(i => esc(i.s) + ' −' + i.q).join(' · ') + (miss.length ? '<br><span style="color:var(--bad)">⚠️ ไม่มีรหัส LnwShop (ตัดเอง): ' + miss.map(i => esc(i.s) + ' ×' + i.q).join(', ') + '</span>' : '') + '<br>กดบันทึกใน LnwShop แล้วกลับมากด ✔ ตัดเสร็จแล้ว';
+    M.innerHTML = (pkInfo ? pkInfo + '<br>' : '') + 'เปิด LnwShop แล้ว: ' + ok.map(i => esc(i.s) + ' −' + i.q).join(' · ') + (miss.length ? '<br><span style="color:var(--bad)">⚠️ ไม่มีรหัส LnwShop (ตัดเอง): ' + miss.map(i => esc(i.s) + ' ×' + i.q).join(', ') + '</span>' : '') + '<br>กดบันทึกใน LnwShop แล้วกลับมากด ✔ ตัดเสร็จแล้ว';
   } catch (e) { if (w && !w.closed) w.close(); if (M) M.textContent = '❌ ' + e.message; }
 }
 
@@ -299,7 +302,12 @@ function renderItems() {
   $('t-items').querySelectorAll('[data-bulk]').forEach(b => b.onclick = () => bulkShow(L, b.dataset.bulk === '1'));
   $('posImg').onclick = posImages;
   $('pg').onchange = e => { const sw = e.target.closest('[data-sw]'); if (sw) setShow(sw.dataset.sw, sw.checked); };
-  $('pg').onclick = e => { const st = e.target.closest('[data-star]'); if (st) return toggleFeat(st.dataset.star); const ph = e.target.closest('.ph'); if (ph && IEDIT) pickImg(ph.closest('.p').dataset.s); };
+  $('pg').onclick = e => {
+    const pn = e.target.closest('[data-pkn]'); if (pn) return packForm(pn.dataset.pkn, null);
+    const pe = e.target.closest('[data-pke]'); if (pe) { const it = CATA.items.find(x => x.s === pe.dataset.pke); return packForm(it.pk.par, it); }
+    const pd = e.target.closest('[data-pkd]'); if (pd) return packDel(pd.dataset.pkd);
+    const bg = e.target.closest('[data-bag]'); if (bg) { e.preventDefault(); return bagEdit(bg.dataset.bag, +bg.dataset.open || 0); }
+    const st = e.target.closest('[data-star]'); if (st) return toggleFeat(st.dataset.star); const ph = e.target.closest('.ph'); if (ph && IEDIT) pickImg(ph.closest('.p').dataset.s); };
   pmObs.observe($('pmore'));
 }
 let IL = [];
@@ -309,6 +317,9 @@ function pCard(it) {
   return '<div class="p' + (it.sh ? '' : ' off') + '" data-s="' + esc(it.s) + '"><div class="ph" style="' + (it.i ? 'background-image:url(&quot;' + esc(imgUrl(it.i)) + '&quot;)' : '') + '">' + (it.i ? '' : esc(it.s.slice(0, 3))) + (src ? '<span class="src">' + src + '</span>' : '') + '</div>' +
     '<button class="star" data-star="' + esc(it.s) + '" title="สินค้าแนะนำ (หน้าแรก)">' + (feat ? '⭐' : '☆') + '</button>' +
     '<div class="bd"><div class="nm">' + esc(it.n) + '</div><div class="mut">' + esc(it.s) + ' · ' + (it.p > 0 ? '฿' + fmt(it.p) : '<span style="color:var(--bad)">ไม่มีราคา</span>') + ' · ' + (it.q === null ? 'BN –' : 'BN ' + it.q) + '</div>' +
+    (it.pk ? '<div class="mut" style="color:#7c3aed">🧩 แพ็กละ ' + it.pk.per + ' จาก <b>' + esc(it.pk.par) + '</b> (หน่วยละ ' + it.pk.unit + ') · ถุงที่แกะไว้เหลือ <a href="#" data-bag="' + esc(it.pk.par) + '" data-open="' + (it.pk.open || 0) + '">' + (it.pk.open || 0) + ' ชิ้น</a></div>' +
+      '<div style="display:flex;gap:6px;margin:4px 0"><button class="btn" style="padding:2px 8px" data-pke="' + esc(it.s) + '">✏️ แก้แพ็ก</button><button class="btn" style="padding:2px 8px" data-pkd="' + esc(it.s) + '">🗑 ลบแพ็ก</button></div>'
+      : '<div style="margin:4px 0"><button class="btn" style="padding:2px 8px" data-pkn="' + esc(it.s) + '">🧩 ทำแพ็กย่อย</button></div>') +
     '<div class="ft"><span class="mut">' + (it.sh ? 'แสดง' : 'ซ่อน') + (it.ov ? '' : ' (ค่าเริ่มต้น)') + '</span><label class="sw"><input type="checkbox" data-sw="' + esc(it.s) + '"' + (it.sh ? ' checked' : '') + '><span></span></label></div></div></div>';
 }
 function moreItems() { const add = IL.slice(ISHOWN, ISHOWN + 60); ISHOWN += add.length; $('pg').insertAdjacentHTML('beforeend', add.map(pCard).join('')); $('pmore').textContent = ISHOWN < IL.length ? 'เลื่อนลงเพื่อดูเพิ่ม…' : IL.length ? '' : 'ไม่พบสินค้า'; }
@@ -320,6 +331,46 @@ async function bulkShow(L, on) {
   try { for (let i = 0; i < L.length; i += 300) { const ch = L.slice(i, i + 300); await api({ action: 'aShow', skus: ch.map(x => x.s), show: on }); ch.forEach(x => { x.sh = on; x.ov = on ? '1' : '0'; }); m.textContent = 'บันทึกแล้ว ' + Math.min(L.length, i + 300) + '/' + L.length; }
     renderItems(); toast('บันทึกแล้ว'); } catch (e) { m.className = 'msg bad'; m.textContent = e.message; }
 }
+/* ---------- 🧩 แพ็กย่อย (ขายเฉพาะ C-Store · ตัด Stock ตัวแม่ตอนแกะถุง) ---------- */
+function unitGuess(name) { const m = /\(\s*(\d+)\s*(?:ตัว|ชิ้น|pcs?)\s*\)/i.exec(name || '') || /(\d+)\s*(?:ตัว|ชิ้น|pcs)/i.exec(name || ''); return m ? +m[1] : 0; }
+function packForm(parSku, pk) {
+  const par = CATA.items.find(x => x.s === parSku && !x.pk); if (!par) return toast('ไม่พบสินค้า ' + parSku);
+  const unit = pk ? pk.pk.unit : (unitGuess(par.n) || unitGuess(par.f) || ''), per = pk ? pk.pk.per : '';
+  modal('<h3 style="margin-top:0">🧩 ' + (pk ? 'แก้' : 'ทำ') + 'แพ็กย่อยขายเฉพาะ C-Store</h3>' +
+    '<div class="mut">จากสินค้า POS <b>' + esc(par.s) + '</b> ' + esc(par.n) + ' · ราคาออนไลน์ ฿' + fmt(par.p) + ' · Stock ' + (par.q === null ? '–' : par.q) + '</div>' +
+    '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">' +
+      '<label>สินค้าออนไลน์ 1 หน่วยมีกี่ชิ้น<input class="in" id="pkU" type="number" min="1" value="' + esc(unit) + '"></label>' +
+      '<label>แพ็กย่อย 1 แพ็กกี่ชิ้น<input class="in" id="pkP" type="number" min="1" value="' + esc(per) + '"></label>' +
+      '<label>ราคาต่อแพ็ก (บาท)<input class="in" id="pkR" type="number" min="0" step="0.01" value="' + (pk ? pk.p : '') + '"></label>' +
+      '<label>รหัสแพ็ก<input class="in" id="pkS" value="' + esc(pk ? pk.s : '') + '" placeholder="เว้นว่าง = ' + esc(par.s) + '-P(ชิ้น)"></label></div>' +
+    '<label style="display:block;margin-top:8px">ชื่อที่แสดงในร้าน<input class="in" id="pkN" value="' + esc(pk ? pk.n : par.n) + '"></label>' +
+    '<div class="mut" id="pkHint" style="margin:6px 0"></div>' +
+    '<label style="display:block"><input type="checkbox" id="pkSh"' + (!pk || pk.sh ? ' checked' : '') + '> แสดงแพ็กนี้ในร้าน</label>' +
+    '<label style="display:block"><input type="checkbox" id="pkHide"' + (par.sh ? '' : ' checked') + '> ซ่อนสินค้าตัวแม่ (' + esc(par.s) + ' หน่วยใหญ่) ในร้าน C-Store</label>' +
+    '<div class="mut" style="margin-top:6px">ตัด Stock: ขายแพ็กแรก = แกะถุงใหม่ → ตัด ' + esc(par.s) + ' ที่ LnwShop 1 หน่วย · แพ็กต่อๆ ไปใช้จากถุงที่แกะไว้จนหมดค่อยตัดใหม่</div>' +
+    '<div class="acts"><button class="btn ok" id="pkGo">💾 บันทึก</button><button class="btn" data-close>ยกเลิก</button></div><div class="msg" id="pkMsg"></div>');
+  const hint = () => { const u = +$('pkU').value, p = +$('pkP').value, r = +$('pkR').value, nm = $('pkN');
+    if (!pk && p && u && nm.value === par.n) nm.value = par.n.replace(/\(\s*\d+\s*(ตัว|ชิ้น|pcs?)\s*\)/i, '(' + p + '$1)');
+    $('pkHint').textContent = u && p ? '1 หน่วยออนไลน์ = ' + (u / p).toFixed(u % p ? 2 : 0) + ' แพ็ก' + (r ? ' · ขายแพ็กครบ 1 หน่วย = ฿' + fmt(r * u / p) + ' (ออนไลน์ ฿' + fmt(par.p) + ')' : '') + (u % p ? ' · ⚠️ หารไม่ลงตัว เศษจะค้างในถุง' : '') : ''; };
+  ['pkU', 'pkP', 'pkR'].forEach(i => $(i).oninput = hint); hint();
+  $('pkGo').onclick = async () => { const b = $('pkGo'), m = $('pkMsg'); b.disabled = true; m.className = 'msg'; m.textContent = 'กำลังบันทึก…';
+    try { const r = await api({ action: 'aPackSave', parent: par.s, orig: pk ? pk.s : '', pack: $('pkS').value.trim(), per: +$('pkP').value, unit: +$('pkU').value, price: +$('pkR').value, name: $('pkN').value.trim(), show: $('pkSh').checked, hideParent: $('pkHide').checked });
+      closeModal(); toast('บันทึกแพ็กย่อย ' + r.pack + ' แล้ว'); IF.q = par.s; await loadItems(true); }
+    catch (e) { m.className = 'msg bad'; m.textContent = e.message; b.disabled = false; } };
+}
+async function packDel(s) { if (!confirm('ลบแพ็กย่อย ' + s + ' ออกจากร้าน C-Store?\n(ไม่กระทบสินค้าตัวแม่ใน POS · ถุงที่แกะไว้ยังจำอยู่)')) return; try { await api({ action: 'aPackDel', pack: s }); toast('ลบ ' + s + ' แล้ว'); await loadItems(true); } catch (e) { toast(e.message); } }
+async function bagEdit(par, cur) {
+  const v = prompt('ถุงที่แกะไว้ของ ' + par + ' เหลือจริงกี่ชิ้น? (นับจริงแล้วใส่ · 0 = ไม่มีถุงที่แกะไว้)', cur); if (v === null) return;
+  try { await api({ action: 'aBagSet', parent: par, pcs: +v }); toast('บันทึกแล้ว: ถุงที่แกะไว้ ' + par + ' เหลือ ' + (+v) + ' ชิ้น'); await loadItems(true); } catch (e) { toast(e.message); }
+}
+async function packFromHash() {   // มาจากปุ่มใน POS: admin.html#pack=รหัส
+  const m = /#pack=([^&]+)/.exec(location.hash); if (!m) return;
+  const sku = decodeURIComponent(m[1]); history.replaceState(null, '', location.pathname + location.search);
+  showTab('items'); await loadItems(); IF.q = sku; renderItems();
+  const ex = CATA && CATA.items.find(x => x.pk && x.pk.par === sku);
+  packForm(sku, null); if (ex) toast('สินค้านี้มีแพ็กย่อยอยู่แล้ว (' + ex.s + ') – ทำเพิ่มได้ เช่น คนละขนาด', 5000);
+}
+window.addEventListener('hashchange', () => { if (!$('app').hidden) packFromHash(); });
 let pickSku = '';
 function pickImg(s) { pickSku = s; const f = $('pfile'); f.value = ''; f.onchange = async () => { const file = f.files[0]; if (!file) return; const it = CATA.items.find(x => x.s === pickSku);
   const el = document.querySelector('.p[data-s="' + CSS.escape(pickSku) + '"] .ph'); if (el) { el.style.opacity = .4; }
