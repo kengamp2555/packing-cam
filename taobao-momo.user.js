@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Taobao + Momo Cargo → Import Tracker
 // @namespace    import-tracker
-// @version      3.4
+// @version      3.5
 // @description  ดึงออเดอร์ Taobao (เลขพัสดุจีน + สินค้า) และสถานะ Momo Cargo ส่งเข้า Import Tracker อัตโนมัติ · อ่านอย่างเดียว ไม่กดยืนยัน/ซื้อ/จ่าย
 // @match        https://buyertrade.taobao.com/trade/itemlist/list_bought_items.htm*
 // @match        https://market.m.taobao.com/app/dinamic/pc-trade-logistics/*
@@ -11,6 +11,7 @@
 // @match        https://detail.tmall.com/*
 // @match        https://*.taobao.com/*
 // @match        https://*.tmall.com/*
+// @match        https://shopee.co.th/*
 // @grant        GM_xmlhttpRequest
 // @grant        GM_getValue
 // @grant        GM_setValue
@@ -124,6 +125,139 @@
   /* ================= 🏪 หน้าสินค้า / หน้าร้าน Taobao: ปุ่ม "เพิ่มร้านนี้เข้าระบบ" =================
    * อ่านอย่างเดียว: ชื่อร้าน (จีน) · ลิงก์ร้าน · โลโก้ · (หน้าสินค้า) รหัส/ชื่อ/ราคาสินค้า → ส่งให้ Import Tracker เพิ่มลงชีต Dealer + DealerList ของ POS
    * ไม่กดซื้อ ไม่ใส่ตะกร้า ไม่ส่งข้อความหาร้าน */
+  /* ================= 🛍 หน้าสินค้า Shopee (ร้านไทย): เพิ่มร้าน · อัปเดตราคา ฿ + ลิงก์ · เพิ่มสินค้าใหม่ =================
+   * อ่านอย่างเดียว (ชื่อร้าน · ลิงก์ร้าน · โลโก้ · ชื่อ/รูป/ราคาสินค้า) → Import Tracker → ชีต POS · ไม่กดซื้อ ไม่ใส่ตะกร้า ไม่แชทหาร้าน */
+  if (HOST === 'shopee.co.th') { spCapture(); return; }
+  function spCapture() {
+    const ids = () => { const m = /-i\.(\d+)\.(\d+)/.exec(location.pathname) || /\/product\/(\d+)\/(\d+)/.exec(location.pathname); return m ? { shop: m[1], item: m[2] } : null; };
+    const esc2 = t => String(t || '').replace(/[<&"]/g, c => ({ '<': '&lt;', '&': '&amp;', '"': '&quot;' }[c]));
+    const txt = el => (el && (el.innerText || el.textContent) || '').replace(/\s+/g, ' ').trim();
+    function read() {
+      const id = ids(), og = n => (document.querySelector('meta[property="og:' + n + '"]') || {}).content || '';
+      const x = { itemId: id ? 'sp' + id.item : '', shopId: id ? id.shop : '', link: id ? 'https://shopee.co.th/product/' + id.shop + '/' + id.item : '' };
+      x.title = (og('title') || document.title).replace(/\s*\|\s*Shopee.*$/i, '').trim().slice(0, 200);
+      x.pic = og('image');
+      // ร้าน: ปุ่ม "ดูร้านค้า" → กล่องร้าน (ชื่อ · โลโก้ · ลิงก์ชื่อร้าน)
+      const vs = Array.from(document.querySelectorAll('a[href]')).find(a => /ดูร้านค้า|view shop/i.test(txt(a)));
+      x.url = id ? 'https://shopee.co.th/shop/' + id.shop : ''; x.aliases = [x.url]; x.th = ''; x.logo = '';
+      if (vs) {
+        if (/^https:\/\/shopee\.co\.th\/[^\/?#]+\/?$/.test(vs.href)) x.aliases.push(vs.href.replace(/\/$/, ''));
+        let box = vs; for (let i = 0; i < 6 && box.parentElement && !box.querySelector('img'); i++) box = box.parentElement;
+        for (let i = 0; i < 2 && box.parentElement && txt(box).length < 20; i++) box = box.parentElement;
+        const im = box.querySelector('img'); if (im) x.logo = im.currentSrc || im.src || '';
+        const bad = /ดูร้านค้า|แชท|chat|ออนไลน์|active|ผู้ติดตาม|คะแนน|ให้คะแนน|รายการสินค้า|ตอบกลับ|เข้าร่วม|follow|rating|products|response|joined|\d+\s*(นาที|ชั่วโมง|วัน|เดือน|ปี)/i;
+        const leaf = Array.from(box.querySelectorAll('div,span,a')).filter(e => !e.children.length).map(txt).find(t => t.length >= 2 && t.length <= 60 && !bad.test(t) && !/^[\d.,%kK]+$/.test(t));
+        x.th = leaf || '';
+      }
+      return x;
+    }
+    const pagePrice = () => { const h = document.querySelector('h1'); let el = h; for (let i = 0; i < 6 && el && el.parentElement; i++) { el = el.parentElement; const m = /฿\s?([\d,]+(?:\.\d+)?)/.exec(txt(el)); if (m) return +m[1].replace(/,/g, ''); } return 0; };
+    const selVar = () => Array.from(document.querySelectorAll('[class*="variation--selected"], button[aria-checked="true"], button[aria-pressed="true"]'))
+      .filter(b => !b.closest('#spPanel')).map(b => (b.getAttribute('aria-label') || txt(b)).trim()).filter(t => t && t.length <= 60).join(' / ');
+    function ui() {
+      let b = document.getElementById('spBtn');
+      if (!ids()) { if (b) b.remove(); const p = document.getElementById('spPanel'); if (p) p.remove(); return; }
+      if (b) return;
+      b = document.createElement('button'); b.id = 'spBtn'; b.textContent = '🛍 ร้าน/สินค้านี้ → POS';
+      b.style.cssText = 'position:fixed;right:12px;bottom:56px;z-index:2147483646;background:#ee4d2d;color:#fff;border:0;border-radius:999px;padding:9px 16px;font:600 14px sans-serif;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.25)';
+      b.onclick = panel; document.body.appendChild(b);
+    }
+    function panel() {
+      const x = read(), old = document.getElementById('spPanel'); if (old) old.remove();
+      const d = document.createElement('div'); d.id = 'spPanel';
+      d.style.cssText = 'position:fixed;right:12px;bottom:104px;z-index:2147483647;width:390px;max-width:92vw;max-height:calc(100vh - 130px);overflow:auto;background:#fff;color:#1f2328;border:1px solid #ddd;border-radius:12px;padding:12px;font:13px/1.5 sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.25)';
+      const inp = (id, v, ph, t) => '<input id="' + id + '"' + (t ? ' type="' + t + '" step="any" min="0"' : '') + ' value="' + esc2(v) + '" placeholder="' + esc2(ph) + '" style="width:100%;box-sizing:border-box;padding:6px 8px;margin:3px 0;border:1px solid #ccc;border-radius:6px;font:inherit">';
+      const big = (id, t, bg) => '<button id="' + id + '" style="padding:7px 14px;border:0;background:' + bg + ';color:#fff;border-radius:6px;cursor:pointer;font-weight:600">' + t + '</button>';
+      const box = bd => 'margin-top:10px;padding:10px;border:2px solid ' + bd + ';border-radius:10px';
+      d.innerHTML = '<div style="display:flex;align-items:center"><b style="font-size:14px;flex:1">🛍 Shopee → ระบบ POS</b><button id="sp_x" style="padding:4px 10px;border:1px solid #ccc;background:#fff;border-radius:6px;cursor:pointer">ปิด</button></div>' +
+        '<div style="' + box('#ee4d2d') + '"><b style="color:#ee4d2d">① ร้าน</b> <span style="color:#667;font-size:12px">ชีต Dealer + หน้าดีลเลอร์ POS</span>' +
+          '<div style="display:flex;gap:8px;align-items:center;margin:6px 0">' + (x.logo ? '<img src="' + esc2(x.logo) + '" style="width:40px;height:40px;object-fit:cover;border-radius:50%">' : '') + '<div id="sp_match" style="flex:1;padding:6px 8px;background:#f6f8fa;border-radius:8px;color:#667">🔎 กำลังเช็กร้านในระบบ…</div></div>' +
+          '<div id="sp_pk" hidden>' + inp('sp_q', '', 'ค้นร้านเดิม: ชื่อ/รหัส D…') + '<div id="sp_ql" style="max-height:150px;overflow:auto"></div><a href="#" id="sp_new" style="font-size:12px">หรือ เพิ่มเป็นร้านใหม่</a></div>' +
+          'ชื่อร้าน' + inp('sp_th', x.th, 'ชื่อร้านบน Shopee') + 'ลิงก์ร้าน' + inp('sp_url', x.url, 'https://shopee.co.th/shop/…') +
+          '<div id="sp_msg" style="min-height:16px"></div><div style="text-align:right">' + big('sp_go', '💾 บันทึกร้าน', '#ee4d2d') + '</div></div>' +
+        '<div style="' + box('#2563eb') + ';background:#f5f9ff"><b style="color:#2563eb">② ราคา ฿ + ลิงก์ ของสินค้าที่มีใน POS</b>' +
+          '<div id="sp_pshop" style="font-size:12px;color:#667">ร้าน: รอเช็กร้าน…</div>' +
+          'รหัส POS<div style="display:flex;gap:6px">' + inp('sp_sku', '', 'รหัส หรือชื่อ แล้วกด 🔎') + '<button id="sp_find" style="padding:4px 10px;border:1px solid #2563eb;background:#fff;color:#2563eb;border-radius:6px;cursor:pointer">🔎</button></div>' +
+          '<div id="sp_list" style="max-height:200px;overflow:auto"></div>' +
+          '<div style="display:flex;gap:6px;align-items:center">ราคา ฿ ' + inp('sp_thb', pagePrice() || '', '0.00', 'number') + '<button id="sp_rp" title="อ่านราคาจากหน้าเว็บ (ตามตัวเลือกที่เลือก)" style="padding:4px 8px;border:1px solid #2563eb;background:#fff;color:#2563eb;border-radius:6px;cursor:pointer;white-space:nowrap">↺ หน้าเว็บ</button></div>' +
+          '<div style="font-size:12px;color:#667;word-break:break-all">ลิงก์: ' + esc2(x.link) + '</div>' +
+          '<div id="sp_pmsg" style="min-height:16px"></div><div style="text-align:right">' + big('sp_pgo', '💲 อัปเดตราคา + ลิงก์', '#2563eb') + '</div></div>' +
+        '<div style="' + box('#137333') + ';background:#f3fbf5"><b style="color:#137333">③ เพิ่มเป็นสินค้าใหม่ในชีต Product</b> <span style="color:#667;font-size:12px">ยังไม่มีรหัส (ออกรหัสที่แผนรหัส)</span>' +
+          '<div style="font-size:12px;color:#667">ตัวเลือกที่เลือก: <b id="sp_var" style="color:#111">' + esc2(selVar() || '–') + '</b></div>' +
+          'ชื่อเต็มสินค้า (J)<textarea id="sp_nname" rows="3" style="width:100%;box-sizing:border-box;padding:6px 8px;margin:3px 0;border:1px solid #ccc;border-radius:6px;font:13px sans-serif">' + esc2((selVar() ? selVar() + '\n' : '') + x.title) + '</textarea>' +
+          'ชื่อย่อ (X)' + inp('sp_nshort', '', 'เช่น LM317T ST') +
+          'หมวด (R / S / T) <span id="sp_cmsg" style="color:#667;font-size:12px">กำลังโหลด…</span><div style="display:flex;gap:4px">' + ['sp_c1', 'sp_c2', 'sp_c3'].map(id => '<select id="' + id + '" style="flex:1;min-width:0;padding:6px 4px;border:1px solid #ccc;border-radius:6px"></select>').join('') + '</div>' +
+          '<div style="display:flex;gap:4px;margin-top:4px">' + [['sp_nw', 'น้ำหนัก ก.'], ['sp_nd1', 'กว้าง ซม.'], ['sp_nd2', 'ยาว ซม.'], ['sp_nd3', 'สูง ซม.']].map(a => '<input id="' + a[0] + '" type="number" min="0" step="any" placeholder="' + a[1] + '" style="flex:1;min-width:0;padding:6px;border:1px solid #ccc;border-radius:6px">').join('') + '</div>' +
+          '<div style="font-size:12px;color:#667;margin-top:4px">ราคาทุน = ช่อง ฿ ในกล่อง ② · ร้าน = ช่องชื่อร้านในกล่อง ①</div>' +
+          '<div id="sp_nmsg" style="min-height:16px"></div><div style="text-align:right">' + big('sp_ngo', '➕ เพิ่มสินค้าใหม่', '#137333') + '</div></div>';
+      document.body.appendChild(d);
+      const $ = id => document.getElementById(id), say2 = (el, t, bad) => { const m = $(el); if (m) { m.style.color = bad ? '#b42318' : '#137333'; m.textContent = t; } };
+      $('sp_x').onclick = () => d.remove();
+      $('sp_rp').onclick = () => { const p = pagePrice(); if (p) $('sp_thb').value = p; else say2('sp_pmsg', 'อ่านราคาจากหน้าเว็บไม่ได้ – ใส่เอง', true); };
+      // ① ร้าน
+      let target = '', shops = [];
+      const hd = sp => (sp.logo ? '<img src="' + esc2(sp.logo) + '" style="width:20px;height:20px;object-fit:contain;vertical-align:middle;margin-right:4px">' : '') + '<b>' + esc2(sp.id) + '</b> ' + esc2(String(sp.th || '').split(' · ')[0]);
+      const setTarget = (id, sp, by) => { target = id;
+        $('sp_match').style.background = id ? '#ecfdf3' : '#fff7ed'; $('sp_match').style.color = '#1f2328';
+        $('sp_match').innerHTML = (id ? '✅ ร้านเดิม: ' + hd(sp) + (by ? ' <span style="color:#667;font-size:12px">(' + esc2(by) + ')</span>' : '') : '🆕 ยังไม่มีร้านนี้ในระบบ') + '<div style="font-size:12px"><a href="#" id="sp_chg">' + (id ? 'ไม่ใช่ร้านนี้? เปลี่ยน' : 'เป็นร้านเดิม? เลือกร้าน') + '</a></div>';
+        $('sp_chg').onclick = e => { e.preventDefault(); $('sp_pk').hidden = !$('sp_pk').hidden; };
+        $('sp_go').textContent = id ? '💾 อัปเดตร้าน ' + id : '💾 เพิ่มร้านใหม่';
+        $('sp_pshop').innerHTML = id ? 'ร้าน: ' + hd(sp) : '<span style="color:#b42318">เพิ่มร้านในกล่อง ① ก่อน</span>';
+        $('sp_pgo').disabled = !id; $('sp_pgo').style.opacity = id ? 1 : .5; };
+      $('sp_q').oninput = () => { const k = $('sp_q').value.toLowerCase().trim(), hit = k ? shops.filter(sp => (sp.id + ' ' + sp.th + ' ' + sp.cn + ' ' + sp.url).toLowerCase().indexOf(k) >= 0).slice(0, 30) : [];
+        $('sp_ql').innerHTML = hit.map((sp, i) => '<div data-s="' + i + '" style="padding:4px;border-bottom:1px dashed #ddd;cursor:pointer">' + hd(sp) + '</div>').join('') || (k ? '<div style="color:#667">ไม่พบ</div>' : '');
+        $('sp_ql').querySelectorAll('[data-s]').forEach(el => el.onclick = () => { setTarget(hit[+el.dataset.s].id, hit[+el.dataset.s], 'เลือกเอง'); $('sp_pk').hidden = true; }); };
+      $('sp_new').onclick = e => { e.preventDefault(); setTarget('', null); $('sp_pk').hidden = true; };
+      post({ action: 'findShop', platform: 'Shopee', thai: x.th, cn: '', url: x.url, aliases: x.aliases }).then(r => { shops = r.shops || []; if (r.match && r.match.id) setTarget(r.match.id, r.match, r.match.by); else setTarget('', null); })
+        .catch(e => { $('sp_match').textContent = '⚠️ เช็กร้านไม่ได้: ' + e.message; });
+      if (!x.th) say2('sp_msg', 'อ่านชื่อร้านจากหน้านี้ไม่ได้ – พิมพ์ชื่อร้านเอง', true);
+      $('sp_go').onclick = async () => {
+        const th = $('sp_th').value.trim(); if (!th) return say2('sp_msg', 'ใส่ชื่อร้านก่อน', true);
+        $('sp_go').disabled = true; say2('sp_msg', 'กำลังบันทึก… (~5–15 วิ)');
+        try { const r = await post({ action: 'addShop', platform: 'Shopee', thai: th, cn: '', url: $('sp_url').value.trim(), logo: /^https:/.test(x.logo) ? x.logo : '', aliases: x.aliases, target, replace: !!target, page: location.href.slice(0, 300) });
+          say2('sp_msg', (r.existed ? '✅ อัปเดตร้าน ' : '✅ เพิ่มร้านใหม่ ') + (r.dealerId || '') + ' · ' + (r.thai || th) + (r.why ? ' · ⚠️ ' + r.why : ''), !!r.why);
+          if (r.dealerId) setTarget(r.dealerId, { id: r.dealerId, th: r.thai || th, logo: x.logo }, r.existed ? '' : 'เพิ่งเพิ่ม'); }
+        catch (e) { say2('sp_msg', '❌ ' + e.message, true); }
+        $('sp_go').disabled = false;
+      };
+      // ② ราคา + ลิงก์
+      const find = async q => { const L = $('sp_list'); L.innerHTML = '<div style="color:#667">🔎 กำลังหา…</div>';
+        try { const its = (await post({ action: 'findItem', itemId: x.itemId, q: q || '' })).items || [];
+          if (!its.length) { L.innerHTML = '<div style="color:#667">' + (q ? 'ไม่พบ "' + esc2(q) + '"' : 'ยังไม่มีสินค้าใน POS ที่ใช้ลิงก์นี้ – พิมพ์รหัส/ชื่อแล้วกด 🔎') + '</div>'; return; }
+          L.innerHTML = its.map((it, i) => '<div data-i="' + i + '" style="display:flex;gap:6px;align-items:center;padding:5px;border-bottom:1px dashed #cfdcf5;cursor:pointer">' + (it.img ? '<img src="' + esc2(it.img) + '" style="width:30px;height:30px;object-fit:cover;border-radius:4px">' : '') +
+            '<div style="flex:1;min-width:0"><b>' + esc2(it.sku) + '</b> ' + esc2(String(it.name).slice(0, 45)) + '<div style="font-size:11.5px;color:#667">' + (it.prices.length ? 'ราคาเดิม ' + it.prices.map(p => esc2(p.src) + ' ' + (p.thb ? '฿' + esc2(p.thb) : '¥' + esc2(p.cny))).join(' · ') : esc2(it.why)) + '</div></div></div>').join('');
+          L.querySelectorAll('[data-i]').forEach(el => el.onclick = () => { $('sp_sku').value = its[+el.dataset.i].sku; L.querySelectorAll('[data-i]').forEach(e2 => e2.style.background = ''); el.style.background = '#dbe8ff'; });
+        } catch (e) { L.innerHTML = '<div style="color:#b42318">❌ ' + esc2(e.message) + '</div>'; } };
+      $('sp_find').onclick = () => find($('sp_sku').value.trim()); $('sp_sku').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); find($('sp_sku').value.trim()); } }; find('');
+      $('sp_pgo').onclick = async () => { const sku = $('sp_sku').value.trim(), thb = +$('sp_thb').value || 0;
+        if (!target) return say2('sp_pmsg', 'เพิ่มร้านในกล่อง ① ก่อน', true); if (!sku) return say2('sp_pmsg', 'เลือก/ใส่รหัส POS ก่อน', true); if (!(thb > 0)) return say2('sp_pmsg', 'ใส่ราคา ฿ ก่อน', true);
+        $('sp_pgo').disabled = true; say2('sp_pmsg', 'กำลังบันทึก…');
+        try { const r = await post({ action: 'updPrice', target, sku, thb, itemId: x.itemId, link: x.link }); say2('sp_pmsg', '✅ ' + (r.priceMsg || 'บันทึกแล้ว')); } catch (e) { say2('sp_pmsg', '❌ ' + e.message, true); }
+        $('sp_pgo').disabled = false; };
+      // ③ สินค้าใหม่ (หมวดจากชีต Product · จำในเครื่อง 1 ชม.)
+      let CATS = []; const NEW = '\u0001new', extra = { sp_c1: [], sp_c2: [], sp_c3: [] }, uniq = a => [...new Set(a.filter(Boolean))].sort((p, q) => p.localeCompare(q, 'th'));
+      const fill = () => { const a = $('sp_c1').value, b2 = $('sp_c2').value;
+        const L = { sp_c1: uniq(CATS.map(c => c[0]).concat(extra.sp_c1)), sp_c2: uniq(CATS.filter(c => !a || c[0] === a).map(c => c[1]).concat(extra.sp_c2)), sp_c3: uniq(CATS.filter(c => (!a || c[0] === a) && (!b2 || c[1] === b2)).map(c => c[2]).concat(extra.sp_c3)) };
+        ['sp_c1', 'sp_c2', 'sp_c3'].forEach((id, k) => { const el = $(id), cur = el.value; el.innerHTML = '<option value="">' + ['— หมวดหลัก —', '— หมวดย่อย 1 —', '— หมวดย่อย 2 —'][k] + '</option>' + L[id].map(v => '<option value="' + esc2(v) + '">' + esc2(v) + '</option>').join('') + '<option value="' + NEW + '">+ หมวดใหม่…</option>'; el.value = L[id].indexOf(cur) >= 0 ? cur : ''; }); };
+      ['sp_c1', 'sp_c2', 'sp_c3'].forEach(id => { $(id).onchange = () => { if ($(id).value === NEW) { const t = (prompt('ชื่อหมวดใหม่') || '').trim(); if (t) extra[id].push(t); fill(); if (t) $(id).value = t; } if (id === 'sp_c1') $('sp_c2').value = ''; if (id !== 'sp_c3') $('sp_c3').value = ''; fill(); }; });
+      fill();
+      (async () => { try { const c = JSON.parse(GM_getValue('itCats', 'null') || 'null'); if (c && c.cats && c.cats.length && Date.now() - c.at < 3600e3) { CATS = c.cats; $('sp_cmsg').textContent = ''; return fill(); } } catch (e) { }
+        try { CATS = (await post({ action: 'cats' })).cats || []; if (CATS.length) GM_setValue('itCats', JSON.stringify({ at: Date.now(), cats: CATS })); $('sp_cmsg').textContent = ''; fill(); } catch (e) { $('sp_cmsg').textContent = '⚠️ ' + e.message; } })();
+      $('sp_ngo').onclick = async () => {
+        const name = $('sp_nname').value.trim(), thb = +$('sp_thb').value || 0, shop = $('sp_th').value.trim();
+        if (!name) return say2('sp_nmsg', 'ใส่ชื่อสินค้าก่อน', true);
+        if (!confirm('เพิ่มสินค้าใหม่ลงชีต Product?\n\n' + name.slice(0, 120) + (thb ? '\nราคาทุน ฿' + thb : '') + (shop ? '\nร้าน ' + shop : ''))) return;
+        $('sp_ngo').disabled = true; say2('sp_nmsg', 'กำลังเพิ่ม… (~10–20 วิ รวมใส่รูป)');
+        try { const r = await post({ action: 'newProduct', itemId: x.itemId, variant: selVar(), title: x.title, name, pic: x.pic, thb, cny: 0, shop, shopUrl: $('sp_url').value.trim(), link: x.link,
+            short: $('sp_nshort').value.trim(), cat: ['sp_c1', 'sp_c2', 'sp_c3'].map(id => $(id).value === NEW ? '' : $(id).value), weight: +$('sp_nw').value || 0, dims: [+$('sp_nd1').value || 0, +$('sp_nd2').value || 0, +$('sp_nd3').value || 0] });
+          if (r.dup) say2('sp_nmsg', '⚠️ มีสินค้านี้ในชีตแล้ว แถว ' + r.dup + ' (ไม่ได้เพิ่มซ้ำ)', true);
+          else say2('sp_nmsg', '✅ เพิ่มแล้ว แถว ' + r.row + (r.dealer ? ' · ร้าน ' + r.dealer : '') + (r.catWhy || r.dealerWhy ? ' · ⚠️ ' + (r.catWhy || r.dealerWhy) : '') + ' → ไปออกรหัสที่ POS แผนรหัส', !!(r.catWhy || r.dealerWhy)); }
+        catch (e) { say2('sp_nmsg', '❌ ' + e.message, true); }
+        $('sp_ngo').disabled = false; };
+    }
+    // Shopee เปลี่ยนหน้าโดยไม่โหลดใหม่ → เช็กลิงก์ทุก 1 วิ
+    let last = ''; setInterval(() => { if (location.href !== last) { last = location.href; const p = document.getElementById('spPanel'); if (p) p.remove(); } if (document.body) ui(); }, 1000);
+  }
   const ORIG_PAGE = /buyertrade\.taobao\.com\/trade\/itemlist\/list_bought_items|market\.m\.taobao\.com\/app\/dinamic\/pc-trade-logistics|momocargo\.com/;
   if (!ORIG_PAGE.test(location.href)) {
     const isItem = /^(item\.taobao\.com|detail\.tmall\.com)$/.test(HOST) && /[?&]id=\d+/.test(location.search);
