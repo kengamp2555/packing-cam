@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Taobao + Momo Cargo → Import Tracker
 // @namespace    import-tracker
-// @version      3.5
+// @version      3.5.1
 // @description  ดึงออเดอร์ Taobao (เลขพัสดุจีน + สินค้า) และสถานะ Momo Cargo ส่งเข้า Import Tracker อัตโนมัติ · อ่านอย่างเดียว ไม่กดยืนยัน/ซื้อ/จ่าย
 // @match        https://buyertrade.taobao.com/trade/itemlist/list_bought_items.htm*
 // @match        https://market.m.taobao.com/app/dinamic/pc-trade-logistics/*
@@ -142,9 +142,12 @@
       x.url = id ? 'https://shopee.co.th/shop/' + id.shop : ''; x.aliases = [x.url]; x.th = ''; x.logo = '';
       if (vs) {
         if (/^https:\/\/shopee\.co\.th\/[^\/?#]+\/?$/.test(vs.href)) x.aliases.push(vs.href.replace(/\/$/, ''));
-        let box = vs; for (let i = 0; i < 6 && box.parentElement && !box.querySelector('img'); i++) box = box.parentElement;
+        // โลโก้ร้าน = รูปสี่เหลี่ยมจัตุรัสที่ใหญ่ที่สุดในกล่องร้าน (ไม่ใช่ไอคอนเล็กบนปุ่ม "ดูร้านค้า"/"แชทเลย")
+        const big = el => Array.from(el.querySelectorAll('img')).map(im => { const r = im.getBoundingClientRect(); return { u: im.currentSrc || im.src || '', w: r.width, h: r.height }; })
+          .filter(o => /^https:/.test(o.u) && o.w >= 40 && o.h >= 40 && Math.abs(o.w - o.h) <= o.w * 0.25).sort((p, q) => q.w * q.h - p.w * p.h)[0];
+        let box = vs, logo = null; for (let i = 0; i < 9 && box.parentElement && !(logo = big(box)); i++) box = box.parentElement;
+        if (logo) x.logo = logo.u.replace(/_tn$/, '');
         for (let i = 0; i < 2 && box.parentElement && txt(box).length < 20; i++) box = box.parentElement;
-        const im = box.querySelector('img'); if (im) x.logo = im.currentSrc || im.src || '';
         const bad = /ดูร้านค้า|แชท|chat|ออนไลน์|active|ผู้ติดตาม|คะแนน|ให้คะแนน|รายการสินค้า|ตอบกลับ|เข้าร่วม|follow|rating|products|response|joined|\d+\s*(นาที|ชั่วโมง|วัน|เดือน|ปี)/i;
         const leaf = Array.from(box.querySelectorAll('div,span,a')).filter(e => !e.children.length).map(txt).find(t => t.length >= 2 && t.length <= 60 && !bad.test(t) && !/^[\d.,%kK]+$/.test(t));
         x.th = leaf || '';
