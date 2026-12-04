@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Taobao + Momo Cargo → Import Tracker
 // @namespace    import-tracker
-// @version      3.5.1
+// @version      3.6
 // @description  ดึงออเดอร์ Taobao (เลขพัสดุจีน + สินค้า) และสถานะ Momo Cargo ส่งเข้า Import Tracker อัตโนมัติ · อ่านอย่างเดียว ไม่กดยืนยัน/ซื้อ/จ่าย
 // @match        https://buyertrade.taobao.com/trade/itemlist/list_bought_items.htm*
 // @match        https://market.m.taobao.com/app/dinamic/pc-trade-logistics/*
@@ -127,7 +127,51 @@
    * ไม่กดซื้อ ไม่ใส่ตะกร้า ไม่ส่งข้อความหาร้าน */
   /* ================= 🛍 หน้าสินค้า Shopee (ร้านไทย): เพิ่มร้าน · อัปเดตราคา ฿ + ลิงก์ · เพิ่มสินค้าใหม่ =================
    * อ่านอย่างเดียว (ชื่อร้าน · ลิงก์ร้าน · โลโก้ · ชื่อ/รูป/ราคาสินค้า) → Import Tracker → ชีต POS · ไม่กดซื้อ ไม่ใส่ตะกร้า ไม่แชทหาร้าน */
-  if (HOST === 'shopee.co.th') { spCapture(); return; }
+  if (HOST === 'shopee.co.th') { spCapture(); spReviewHelper(); return; }
+  /* ⭐ ตัวช่วยรีวิว (หน้าต่าง "ให้คะแนนสินค้า" ใน การซื้อของฉัน): เลือกดาวเอง · พิมพ์ความรู้สึกสั้นๆ → เรียบเรียงเป็นรีวิว · ผู้ใช้ตรวจ/แนบรูปที่ถ่ายเอง แล้วกด "ยืนยัน" เอง
+   * ไม่กดยืนยันแทน · ไม่ใส่รูป/วิดีโอของร้าน · ข้อความมาจากที่ผู้ใช้พิมพ์ + ชื่อสินค้า/ตัวเลือกจริงเท่านั้น */
+  function spReviewHelper() {
+    const txt = el => (el && (el.innerText || el.textContent) || '').replace(/\s+/g, ' ').trim();
+    const modal = () => { const h = Array.from(document.querySelectorAll('div,span,h1,h2,h3')).find(e => !e.children.length && txt(e) === 'ให้คะแนนสินค้า'); if (!h) return null;
+      let el = h; for (let i = 0; i < 12 && el.parentElement; i++) { el = el.parentElement; if (el.querySelector('textarea')) return el; } return null; };
+    const setVal = (ta, v) => { const st = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; st.call(ta, v); ta.dispatchEvent(new Event('input', { bubbles: true })); ta.dispatchEvent(new Event('change', { bubbles: true })); };
+    // แถวดาว = กล่องที่มีลูกเป็นดาว 5 ตัว (ไอคอน svg) · กดตัวที่ n
+    const starRows = m => Array.from(m.querySelectorAll('div,span,ul')).filter(e => e.childElementCount === 5 && Array.from(e.children).every(c => c.querySelector('svg') || c.tagName === 'svg' || /star/i.test(c.className && c.className.baseVal !== undefined ? c.className.baseVal : c.className)) && !e.closest('#spRv'));
+    const clickStars = (m, n) => { const rows = starRows(m); rows.forEach(r => { const c = r.children[n - 1]; if (c.click) c.click(); else c.dispatchEvent(new MouseEvent('click', { bubbles: true })); }); return rows.length; };
+    // ชื่อสินค้า + ตัวเลือก ของกล่องรีวิวแต่ละอัน (อยู่เหนือ textarea)
+    const prodOf = (m, ta) => { let el = ta; for (let i = 0; i < 10 && el && el !== m; i++) { el = el.parentElement; const t = txt(el); const mm = /([^\n]{12,}?)\s*ตัวเลือกสินค้า:\s*([^\n]{1,40}?)(?:\s+คุณภาพ|\s*$)/.exec(t); if (mm) return { name: mm[1].slice(-120).trim(), opt: mm[2].trim() }; } return { name: '', opt: '' }; };
+    const shortName = n => n.replace(/\s*[\(\[].*$/, '').split(/\s+/).slice(0, 6).join(' ').slice(0, 60);
+    const MOOD = { 5: 'โดยรวมพอใจมากครับ', 4: 'โดยรวมพอใจครับ', 3: 'โดยรวมพอใช้ได้ครับ', 2: 'โดยรวมยังไม่ค่อยพอใจครับ', 1: 'โดยรวมไม่พอใจครับ' };
+    const compose = (notes, p, n) => {
+      const parts = notes.split(/[\n,，、]+/).map(x => x.trim()).filter(Boolean);
+      const lines = ['ได้รับ ' + (shortName(p.name) || 'สินค้า') + (p.opt ? ' (ตัวเลือก ' + p.opt + ')' : '') + ' เรียบร้อยแล้วครับ'];
+      if (parts.length) lines.push(parts.map(x => x.replace(/[.\s]+$/, '')).join(' · '));
+      lines.push(MOOD[n] || '');
+      return lines.filter(Boolean).join('\n');
+    };
+    let stars = 5;
+    function inject(m) {
+      if (m.querySelector('#spRv')) return;
+      const b = document.createElement('div'); b.id = 'spRv';
+      b.style.cssText = 'margin:8px 0 12px;padding:10px 12px;border:2px dashed #ee4d2d;border-radius:10px;background:#fff7f5;font:13px/1.5 sans-serif;color:#222';
+      b.innerHTML = '<b style="color:#ee4d2d">⭐ ตัวช่วยรีวิว</b> <span style="color:#666;font-size:12px">เลือกดาว + พิมพ์สั้นๆ ว่าใช้แล้วเป็นยังไง → ระบบเรียบเรียงให้ · ตรวจแก้ แนบรูปที่ถ่ายเอง แล้วกด ยืนยัน เอง</span>' +
+        '<div style="display:flex;gap:6px;align-items:center;margin:6px 0;flex-wrap:wrap">ดาวทุกช่อง ' + [5, 4, 3, 2, 1].map(n => '<button type="button" data-n="' + n + '" style="padding:3px 9px;border:1px solid #ee4d2d;border-radius:6px;background:' + (n === 5 ? '#ee4d2d;color:#fff' : '#fff;color:#ee4d2d') + ';cursor:pointer">' + n + '★</button>').join('') + '<span id="spRvS" style="color:#666;font-size:12px"></span></div>' +
+        '<textarea id="spRvN" rows="2" placeholder="เช่น ของตรงปก เสียงดี แพ็คมาดี ส่งไว (คั่นด้วย , หรือขึ้นบรรทัดใหม่)" style="width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #ccc;border-radius:6px;font:13px sans-serif"></textarea>' +
+        '<div style="display:flex;gap:8px;align-items:center;margin-top:6px"><button type="button" id="spRvGo" style="padding:6px 14px;border:0;border-radius:6px;background:#ee4d2d;color:#fff;font-weight:600;cursor:pointer">✨ เรียบเรียงใส่ช่องรีวิว</button><span id="spRvM" style="font-size:12px;color:#137333"></span></div>';
+      const first = m.querySelector('textarea'); let anchor = first; for (let i = 0; i < 12 && anchor.parentElement && anchor.parentElement !== m; i++) anchor = anchor.parentElement;
+      (anchor.parentElement === m ? anchor : m.firstElementChild).insertAdjacentElement(anchor.parentElement === m ? 'beforebegin' : 'afterend', b);
+      const S = id => b.querySelector('#' + id);
+      b.querySelectorAll('[data-n]').forEach(x => x.onclick = () => { stars = +x.dataset.n; b.querySelectorAll('[data-n]').forEach(y => { const on = y === x; y.style.background = on ? '#ee4d2d' : '#fff'; y.style.color = on ? '#fff' : '#ee4d2d'; });
+        const k = clickStars(m, stars); S('spRvS').textContent = k ? 'ตั้ง ' + stars + ' ดาว ' + k + ' แถวแล้ว – เช็กดาวด้านล่างอีกที' : 'หาแถวดาวไม่เจอ – กดดาวเองนะครับ'; });
+      S('spRvGo').onclick = () => {
+        const notes = S('spRvN').value.trim(); if (!notes) { S('spRvM').style.color = '#b42318'; S('spRvM').textContent = 'พิมพ์สั้นๆ ก่อนว่าใช้แล้วเป็นยังไง'; return; }
+        const tas = Array.from(m.querySelectorAll('textarea')).filter(t => t.id !== 'spRvN'); let k = 0;
+        tas.forEach(ta => { if (ta.value.trim() && !confirm('ช่องรีวิวมีข้อความอยู่แล้ว เขียนทับไหม?\n\n' + ta.value.slice(0, 80))) return; setVal(ta, compose(notes, prodOf(m, ta), stars)); k++; });
+        S('spRvM').style.color = '#137333'; S('spRvM').textContent = k ? '✅ ใส่ ' + k + ' ช่องแล้ว – ตรวจ/แก้ข้อความ แนบรูปที่ถ่ายเอง แล้วกด ยืนยัน' : 'ไม่พบช่องรีวิว';
+      };
+    }
+    setInterval(() => { if (!/\/user\/purchase/.test(location.pathname) || !document.body) return; const m = modal(); if (m) inject(m); }, 1000);
+  }
   function spCapture() {
     const ids = () => { const m = /-i\.(\d+)\.(\d+)/.exec(location.pathname) || /\/product\/(\d+)\/(\d+)/.exec(location.pathname); return m ? { shop: m[1], item: m[2] } : null; };
     const esc2 = t => String(t || '').replace(/[<&"]/g, c => ({ '<': '&lt;', '&': '&amp;', '"': '&quot;' }[c]));
