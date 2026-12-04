@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Taobao + Momo Cargo → Import Tracker
 // @namespace    import-tracker
-// @version      3.6.1
+// @version      3.7
 // @description  ดึงออเดอร์ Taobao (เลขพัสดุจีน + สินค้า) และสถานะ Momo Cargo ส่งเข้า Import Tracker อัตโนมัติ · อ่านอย่างเดียว ไม่กดยืนยัน/ซื้อ/จ่าย
 // @match        https://buyertrade.taobao.com/trade/itemlist/list_bought_items.htm*
 // @match        https://market.m.taobao.com/app/dinamic/pc-trade-logistics/*
@@ -130,6 +130,22 @@
   if (HOST === 'shopee.co.th') { spCapture(); spReviewHelper(); return; }
   /* ⭐ ตัวช่วยรีวิว (หน้าต่าง "ให้คะแนนสินค้า" ใน การซื้อของฉัน): เลือกดาวเอง · พิมพ์ความรู้สึกสั้นๆ → เรียบเรียงเป็นรีวิว · ผู้ใช้ตรวจ/แนบรูปที่ถ่ายเอง แล้วกด "ยืนยัน" เอง
    * ไม่กดยืนยันแทน · ไม่ใส่รูป/วิดีโอของร้าน · ข้อความมาจากที่ผู้ใช้พิมพ์ + ชื่อสินค้า/ตัวเลือกจริงเท่านั้น */
+  /* 📷 กล่องโลโก้ร้าน: กดเพื่อเลือกรูป / ลากรูปมาวาง / Ctrl+V วางรูป (ร้านที่หน้าเว็บไม่มีโลโก้) → ย่อเหลือ ≤256px → data URL */
+  function logoBox(id, url) {
+    return '<div id="' + id + '" title="กดเพื่อเลือกรูปโลโก้เอง · ลากไฟล์รูปมาวาง · หรือคัดลอกรูปแล้วกด Ctrl+V" style="width:44px;height:44px;flex:0 0 auto;border:1px ' + (url ? 'solid #eee' : 'dashed #ee4d2d') + ';border-radius:6px;cursor:pointer;display:grid;place-items:center;overflow:hidden;font:10.5px/1.2 sans-serif;color:#b42318;text-align:center;background:#fff">' +
+      (url ? '<img src="' + String(url).replace(/"/g, '&quot;') + '" style="width:100%;height:100%;object-fit:contain">' : '📷<br>เพิ่มรูป') + '</div>';
+  }
+  function logoPick(el, panel, onPick) {
+    const take = f => { if (!f || !/^image\//.test(f.type)) return; const fr = new FileReader(); fr.onload = () => { const im = new Image(); im.onload = () => {
+      const k = Math.min(1, 256 / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(im.width * k)); c.height = Math.max(1, Math.round(im.height * k));
+      const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height);
+      const d = c.toDataURL('image/png').length < 400000 ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.9);
+      el.style.border = '2px solid #137333'; el.innerHTML = '<img src="' + d + '" style="width:100%;height:100%;object-fit:contain">'; el.title = 'โลโก้ที่เลือกเอง – กดบันทึกร้านเพื่อใช้รูปนี้ (กดอีกครั้ง = เลือกใหม่)'; onPick(d);
+    }; im.src = fr.result; }; fr.readAsDataURL(f); };
+    el.onclick = () => { const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.onchange = () => take(i.files[0]); i.click(); };
+    el.ondragover = e => e.preventDefault(); el.ondrop = e => { e.preventDefault(); take(e.dataTransfer.files[0]); };
+    panel.addEventListener('paste', e => { const it = Array.from((e.clipboardData || {}).items || []).find(x => /^image\//.test(x.type)); if (it) { e.preventDefault(); take(it.getAsFile()); } });
+  }
   function spReviewHelper() {
     const txt = el => (el && (el.innerText || el.textContent) || '').replace(/\s+/g, ' ').trim();
     const modal = () => { const h = Array.from(document.querySelectorAll('div,span,h1,h2,h3')).find(e => !e.children.length && txt(e) === 'ให้คะแนนสินค้า'); if (!h) return null;
@@ -229,7 +245,7 @@
       const box = bd => 'margin-top:10px;padding:10px;border:2px solid ' + bd + ';border-radius:10px';
       d.innerHTML = '<div style="display:flex;align-items:center"><b style="font-size:14px;flex:1">🛍 Shopee → ระบบ POS</b><button id="sp_x" style="padding:4px 10px;border:1px solid #ccc;background:#fff;border-radius:6px;cursor:pointer">ปิด</button></div>' +
         '<div style="' + box('#ee4d2d') + '"><b style="color:#ee4d2d">① ร้าน</b> <span style="color:#667;font-size:12px">ชีต Dealer + หน้าดีลเลอร์ POS</span>' +
-          '<div style="display:flex;gap:8px;align-items:center;margin:6px 0">' + (x.logo ? '<img src="' + esc2(x.logo) + '" style="width:40px;height:40px;object-fit:cover;border-radius:50%">' : '') + '<div id="sp_match" style="flex:1;padding:6px 8px;background:#f6f8fa;border-radius:8px;color:#667">🔎 กำลังเช็กร้านในระบบ…</div></div>' +
+          '<div style="display:flex;gap:8px;align-items:center;margin:6px 0">' + logoBox('sp_logo', x.logo) + '<div id="sp_match" style="flex:1;padding:6px 8px;background:#f6f8fa;border-radius:8px;color:#667">🔎 กำลังเช็กร้านในระบบ…</div></div>' +
           '<div id="sp_pk" hidden>' + inp('sp_q', '', 'ค้นร้านเดิม: ชื่อ/รหัส D…') + '<div id="sp_ql" style="max-height:150px;overflow:auto"></div><a href="#" id="sp_new" style="font-size:12px">หรือ เพิ่มเป็นร้านใหม่</a></div>' +
           'ชื่อร้าน' + inp('sp_th', x.th, 'ชื่อร้านบน Shopee') + 'ลิงก์ร้าน' + inp('sp_url', x.url, 'https://shopee.co.th/shop/…') +
           '<div id="sp_msg" style="min-height:16px"></div><div style="text-align:right">' + big('sp_go', '💾 บันทึกร้าน', '#ee4d2d') + '</div></div>' +
@@ -251,6 +267,7 @@
       document.body.appendChild(d);
       const $ = id => document.getElementById(id), say2 = (el, t, bad) => { const m = $(el); if (m) { m.style.color = bad ? '#b42318' : '#137333'; m.textContent = t; } };
       $('sp_x').onclick = () => d.remove();
+      let spLogo = ''; logoPick($('sp_logo'), d, v => { spLogo = v; say2('sp_msg', '📷 เลือกโลโก้แล้ว – กดบันทึกร้านเพื่อใช้รูปนี้'); });
       $('sp_rp').onclick = () => { const p = pagePrice(); if (p) $('sp_thb').value = p; else say2('sp_pmsg', 'อ่านราคาจากหน้าเว็บไม่ได้ – ใส่เอง', true); };
       // ① ร้าน
       let target = '', shops = [];
@@ -272,7 +289,7 @@
       $('sp_go').onclick = async () => {
         const th = $('sp_th').value.trim(); if (!th) return say2('sp_msg', 'ใส่ชื่อร้านก่อน', true);
         $('sp_go').disabled = true; say2('sp_msg', 'กำลังบันทึก… (~5–15 วิ)');
-        try { const r = await post({ action: 'addShop', platform: 'Shopee', thai: th, cn: '', url: $('sp_url').value.trim(), logo: /^https:/.test(x.logo) ? x.logo : '', aliases: x.aliases, target, replace: !!target, page: location.href.slice(0, 300) });
+        try { const r = await post({ action: 'addShop', platform: 'Shopee', thai: th, cn: '', url: $('sp_url').value.trim(), logo: /^https:/.test(x.logo) ? x.logo : '', logoData: spLogo, aliases: x.aliases, target, replace: !!target, page: location.href.slice(0, 300) });
           say2('sp_msg', (r.existed ? '✅ อัปเดตร้าน ' : '✅ เพิ่มร้านใหม่ ') + (r.dealerId || '') + ' · ' + (r.thai || th) + (r.why ? ' · ⚠️ ' + r.why : ''), !!r.why);
           if (r.dealerId) setTarget(r.dealerId, { id: r.dealerId, th: r.thai || th, logo: x.logo }, r.existed ? '' : 'เพิ่งเพิ่ม'); }
         catch (e) { say2('sp_msg', '❌ ' + e.message, true); }
@@ -426,7 +443,7 @@
       d.innerHTML = '<div style="display:flex;align-items:center"><b style="font-size:14px;flex:1">🏪 Taobao → ระบบ POS</b><button id="itS_x" style="padding:4px 10px;border:1px solid #ccc;background:#fff;border-radius:6px;cursor:pointer">ปิด</button></div>' +
         // ── กล่อง 1: ร้าน (ชื่อ/ลิงก์/โลโก้) ──
         '<div id="itS_shopBox" style="' + box('#fff', '#d9480f') + '"><b style="color:#d9480f">① ข้อมูลร้าน</b> <span style="color:#667;font-size:12px">ชีต Dealer + หน้าดีลเลอร์ POS</span>' +
-        '<div style="display:flex;gap:8px;align-items:center;margin:6px 0">' + (x.logo ? '<img src="' + x.logo + '" style="width:44px;height:44px;object-fit:contain;border:1px solid #eee;border-radius:6px">' : '<span style="color:#b42318">ไม่พบโลโก้</span>') + '<div id="itS_match" style="flex:1;padding:6px 8px;background:#f6f8fa;border-radius:8px;color:#667">🔎 กำลังเช็กว่ามีร้านนี้ในระบบแล้วไหม…</div></div>' +
+        '<div style="display:flex;gap:8px;align-items:center;margin:6px 0">' + logoBox('itS_logo', x.logo) + '<div id="itS_match" style="flex:1;padding:6px 8px;background:#f6f8fa;border-radius:8px;color:#667">🔎 กำลังเช็กว่ามีร้านนี้ในระบบแล้วไหม…</div></div>' +
         '<div id="itS_pk" hidden>' + inp('itS_q', '', 'ค้นร้านเดิม: ชื่อไทย/จีน/รหัส D…') + '<div id="itS_ql" style="max-height:150px;overflow:auto"></div><a href="#" id="itS_new" style="font-size:12px">หรือ เพิ่มเป็นร้านใหม่ (ไม่ทับร้านไหน)</a></div>' +
         'ชื่อร้าน (จีน)' + inp('itS_cn', x.cn, '升业电子') + 'ชื่อร้าน (อังกฤษ) (ว่าง = ใช้ชื่อเดิม / ร้านใหม่แปลเป็นอังกฤษให้อัตโนมัติ)<div style="display:flex;gap:6px;align-items:center">' + inp('itS_th', '', 'ปล่อยว่างได้') + sBtn('itS_tr', '🔄 แปลใหม่', 'แปลชื่อไทยใหม่จากชื่อจีนด้านบน') + '</div>' + 'ลิงก์ร้าน' + inp('itS_url', x.url, 'https://shopXXXX.taobao.com/') +
         '<div style="color:#667;font-size:12px">อัปเดตร้าน = ชื่อร้าน (อังกฤษ) · ชื่อจีน · ลิงก์ · โลโก้ ตามช่องด้านบน · ช่องร้าน BP/BU/BZ ในชีต Product เปลี่ยนตามให้</div>' +
@@ -489,9 +506,10 @@
         catch (e) { msg('❌ ' + e.message, true); }
         $('itS_tr').disabled = false; $('itS_tr').textContent = '🔄 แปลใหม่'; };
       if (!x.cn || !x.url) msg('อ่านชื่อ/ลิงก์ร้านจากหน้านี้ได้ไม่ครบ – กรอกเอง หรือเปิดหน้าร้าน (กดปุ่ม 进店) แล้วกดปุ่มอีกครั้ง', true);
+      let tbLogo = ''; logoPick($('itS_logo'), $('itS_logo').closest('div[style*="position:fixed"]') || document.body, d => { tbLogo = d; msg('📷 เลือกโลโก้แล้ว – กดบันทึก/อัปเดตร้านเพื่อใช้รูปนี้'); });
       // ① บันทึกร้านอย่างเดียว (ไม่ส่งราคา)
       $('itS_go').onclick = async () => {
-        const body = { action: 'addShop', cn: $('itS_cn').value.trim(), thai: $('itS_th').value.trim(), url: $('itS_url').value.trim(), logo: x.logo || '', page: location.href.slice(0, 300),
+        const body = { action: 'addShop', cn: $('itS_cn').value.trim(), thai: $('itS_th').value.trim(), url: $('itS_url').value.trim(), logo: x.logo || '', logoData: tbLogo, page: location.href.slice(0, 300),
           shopId: x.shopId || '', aliases: x.aliases || [], target, replace: !!target };
         if (!body.cn) return msg('ใส่ชื่อร้านภาษาจีนก่อน', true);
         $('itS_go').disabled = true; msg('กำลังบันทึก… (~5–15 วิ)');
