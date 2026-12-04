@@ -113,6 +113,7 @@
   <div id="expRow" hidden>
     <span>☀️ แสงกล้อง</span><input id="exp" type="range"><b id="expVal">0</b><button class="zq" id="expReset">รีเซ็ต</button>
   </div>
+  <div id="expTip" class="small" hidden style="text-align:center;padding:4px 16px 0">iPhone หรี่ไฟฉายไม่ได้ – ถ้าแสงจ้า/สะท้อน ลองถอยห่างแล้วซูม 2x หรือเอากระดาษทิชชู่บังไฟฉาย</div>
   <div id="camStrip" class="strip"></div>
   <div id="camBar">
     <button id="torch" style="visibility:hidden" title="ไฟฉาย">🔦</button>
@@ -261,9 +262,10 @@ function cropSquare(source, sx, sy, side) {
   return c;
 }
 
-async function addPhoto(canvas) {
+async function addPhoto(canvas, ev) {
   const data = canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, OUT, OUT).data;
   const auto = analyze(data);
+  if (ev) auto.ev = ev;                              // แสงกล้องแบบปรับจากภาพ ใส่ทีหลังการปรับอัตโนมัติ
   const blob = await toBlob(canvas, 0.95);
   const p = { id: Date.now() * 100 + (idSeq++ % 100), blob, url: URL.createObjectURL(blob), auto, own: null };
   photos.push(p);
@@ -334,10 +336,10 @@ function luts(a, s) {
   const k = s.temp / 100 * 0.18;
   g[0] *= 1 + k; g[2] *= 1 - k;
   gam *= Math.pow(2, -s.bright / 75);
-  const span = Math.max(1, hi - lo);
+  const span = Math.max(1, hi - lo), em = a.ev ? evMul(a.ev) : 1;
   return g.map(gc => {
     const L = new Uint8ClampedArray(256);
-    for (let x = 0; x < 256; x++) { let v = (x * gc - lo) / span; v = v < 0 ? 0 : v > 1 ? 1 : v; L[x] = Math.round(255 * Math.pow(v, gam)); }
+    for (let x = 0; x < 256; x++) { let v = (x * gc - lo) / span; v = v < 0 ? 0 : v > 1 ? 1 : v; L[x] = Math.round(255 * em * Math.pow(v, gam)); }
     return L;
   });
 }
@@ -485,13 +487,12 @@ async function tuneTrack() {
   setZoom(hwZoom ? Math.max(hwZoom.min, lsGet('zoom', hwZoom.min)) : lsGet('dzoom', 1));
   // ความสว่างภาพจากกล้อง (ค่าชดเชยแสง) – ส่วนใหญ่ใช้ได้บน Android
   const ex = $('exp'), ec = c.exposureCompensation;
-  if (ec && ec.max > ec.min) {
-    ex.min = ec.min; ex.max = ec.max; ex.step = ec.step || 0.1;
-    $('expRow').hidden = false;
-    setExposure(lsGet('exp', 0));
-  } else {
-    $('expRow').hidden = true;
-  }
+  expHw = !!(ec && ec.max > ec.min);
+  if (expHw) { ex.min = ec.min; ex.max = ec.max; ex.step = ec.step || 0.1; }
+  else { ex.min = -2; ex.max = 1; ex.step = 0.1; }      // iPhone: ปรับจากภาพแทน (กล้องไม่ให้ปรับ)
+  video.style.filter = '';
+  $('expRow').hidden = false;
+  setExposure(lsGet(expHw ? 'exp' : 'expSw', 0));
   $('torch').hidden = false; $('torch').style.visibility = c.torch ? '' : 'hidden';
   $('torch').classList.remove('on'); torchOn = false;
   if (c.torch && lsGet('torch', false)) setTorch(true);   // เปิดไฟฉายตามที่ใช้ครั้งล่าสุด
@@ -516,12 +517,19 @@ function setZoom(v) {
   }
 }
 
-/* แสงกล้อง (exposure compensation) – จำค่าล่าสุด */
-let expQ = false;
+/* แสงกล้อง – ถ้ากล้องรองรับ (Android) ใช้ค่าชดเชยแสงของกล้อง ไม่งั้น (iPhone) ปรับจากภาพ – จำค่าล่าสุด */
+let expQ = false, expHw = false, expSw = 0;
+const evMul = ev => Math.pow(2, ev / 2.2);          // ev สต็อป ในหน่วยสี sRGB
 function setExposure(v) {
   const ex = $('exp');
   const val = clamp(+v, +ex.min, +ex.max);
   ex.value = val; $('expVal').textContent = (val > 0 ? '+' : '') + val.toFixed(1);
+  if (!expHw) {
+    expSw = val; lsSet('expSw', val);
+    video.style.filter = val ? 'brightness(' + evMul(val).toFixed(3) + ')' : '';
+    $('expTip').hidden = !(val < 0 && $('torch').style.visibility !== 'hidden' && /iPhone|iPad/.test(navigator.userAgent));
+    return;
+  }
   lsSet('exp', val);
   if (expQ) return; expQ = true;
   requestAnimationFrame(async () => {
@@ -568,7 +576,7 @@ $('shot').onclick = async () => {
   const f = $('flash'); f.classList.remove('go'); void f.offsetWidth; f.classList.add('go');
   if (navigator.vibrate) navigator.vibrate(30);
   const c = cropSquare(video, (vw - side) / 2, (vh - side) / 2, side);
-  await addPhoto(c);
+  await addPhoto(c, expHw ? 0 : expSw);
   const s = $('camStrip'); s.scrollLeft = s.scrollWidth;
 };
 
