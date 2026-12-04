@@ -77,9 +77,24 @@
   .seg button+button{border-left:1px solid var(--line)}
   .seg button.on{background:var(--acc);color:#111;font-weight:700}
   .wrap{width:min(100vw,560px);margin:0 auto;padding:0 14px}
-  #viewSeg{margin:8px auto 0;width:min(100vw - 28px,320px)}
+  #modeRow{width:min(100vw - 20px,560px);margin:8px auto 0;gap:6px}
+  #modeRow .seg button{padding:6px 8px;font-size:13px;white-space:nowrap}
+  #modeSeg{flex:none}
+  #viewSeg{flex:1}
+  #viewSeg[hidden],#annoPanel[hidden],#adjPanel[hidden],#annoAdd[hidden]{display:none}
+  #annoAdd{padding:6px 10px;font-size:13px;flex:1;white-space:nowrap}
+  #stage #cAnno{background:none;pointer-events:none}
+  #loupe{position:absolute;width:120px;height:120px;border-radius:50%;overflow:hidden;border:3px solid #fff;box-shadow:0 2px 10px rgba(0,0,0,.6);pointer-events:none;z-index:3}
+  #loupe[hidden]{display:none}
+  #stage #loupe canvas{width:100%;height:100%;background:#fff;position:static}
+  #loupe::after{content:"";position:absolute;left:50%;top:50%;width:14px;height:14px;margin:-7px 0 0 -7px;border:2px solid #ff3b30;border-radius:50%}
+  #aText{width:100%;margin-top:8px;font:inherit;font-size:20px;font-weight:700;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:#000;color:var(--txt)}
+  .chips{flex-wrap:wrap;gap:6px}.chips button{padding:6px 12px}
+  #aHead button{font-size:16px;padding:8px 2px;white-space:nowrap}
+  #aPos button{font-size:13px;padding:8px 4px;white-space:nowrap}
+  #aColor button{width:38px;height:38px;border-radius:50%;padding:0;border:2px solid #555}
+  #aColor button.on{outline:3px solid var(--acc);outline-offset:2px}
   #edit .wrap *{scroll-margin-top:calc(44dvh + 130px);scroll-margin-bottom:100px}   /* เลื่อนหาปุ่มแล้วไม่จมใต้รูป/แถบล่าง */
-  #viewSeg button{padding:6px}
   .ctl{background:var(--panel);border-radius:14px;padding:12px;margin-top:8px}
   .row{display:flex;align-items:center;gap:8px}
   .sl{margin:10px 0 4px}
@@ -159,13 +174,60 @@
     <div id="handle"></div>
     <span class="lbl" id="lBefore">ก่อน</span><span class="lbl" id="lAfter">หลัง</span>
     <div id="pickHint" hidden>👆 แตะจุดที่ควรเป็น <b>สีขาว/เทา</b> เช่น กระดาษพื้นหลัง</div>
+    <canvas id="cAnno" width="1200" height="1200"></canvas>
+    <div id="loupe" hidden><canvas id="cLoupe" width="240" height="240"></canvas></div>
   </div>
-  <div class="seg" id="viewSeg">
-    <button data-v="1">ก่อน</button><button data-v="0.5" class="on">เทียบ</button><button data-v="0">หลัง</button>
+  <div class="row" id="modeRow">
+    <div class="seg" id="modeSeg"><button data-m="adj" class="on">🎨 ปรับภาพ</button><button data-m="anno">📏 ใส่ขนาด</button></div>
+    <div class="seg" id="viewSeg">
+      <button data-v="1">ก่อน</button><button data-v="0.5" class="on">เทียบ</button><button data-v="0">หลัง</button>
+    </div>
+    <button id="annoAdd" hidden>➕ เพิ่มเส้น</button>
   </div>
   </div>
   <div id="editStrip" class="strip"></div>
-  <div class="wrap">
+  <!-- ===== โหมดใส่ขนาด ===== -->
+  <div class="wrap" id="annoPanel" hidden>
+    <div class="ctl" id="annoEmpty">
+      <b>📏 ใส่ขนาดสินค้า</b>
+      <div class="small" style="margin-top:6px">ลากนิ้วบนรูปจากขอบหนึ่งไปอีกขอบหนึ่งเพื่อวาดเส้นวัด หรือกด “➕ เพิ่มเส้น”<br>
+      ลากปลายเส้นเพื่อปรับ (มีแว่นขยายช่วยเล็ง) · ลากกลางเส้นเพื่อย้าย · แตะเส้นเพื่อเลือกแก้</div>
+    </div>
+    <div id="annoEdit" hidden>
+      <div class="ctl">
+        <div class="row"><b style="flex:1">ข้อความ</b><span class="small" id="annoCount"></span></div>
+        <input id="aText" type="text" autocomplete="off" placeholder="เช่น 10mm">
+        <div class="row chips" style="margin-top:8px">
+          <button data-u="mm">mm</button><button data-u="cm">cm</button><button data-u="นิ้ว">นิ้ว</button><button data-u="Ø">Ø</button><button data-u="M">M</button>
+        </div>
+      </div>
+      <div class="ctl">
+        <b>หัวเส้น</b> <span class="small">สามเหลี่ยม · วงกลม · ขีด · ไม่มี</span>
+        <div class="seg" id="aHead" style="margin-top:8px"><button data-h="tri">◀━▶</button><button data-h="dot">●━●</button><button data-h="bar">┣━┫</button><button data-h="none">━━</button></div>
+        <b style="display:block;margin-top:12px">ตำแหน่งตัวเลข</b>
+        <div class="seg" id="aPos" style="margin-top:8px"><button data-p="above">เหนือเส้น</button><button data-p="box">ในกล่อง</button><button data-p="below">ใต้เส้น</button></div>
+        <b style="display:block;margin-top:12px">สี</b>
+        <div class="row" id="aColor" style="margin-top:8px">
+          <button data-c="#111111" style="background:#111111"></button><button data-c="#e53935" style="background:#e53935"></button>
+          <button data-c="#1e6fe8" style="background:#1e6fe8"></button><button data-c="#ffb300" style="background:#ffb300"></button>
+          <button data-c="#16a34a" style="background:#16a34a"></button><button data-c="#ffffff" style="background:#ffffff"></button>
+        </div>
+        <div class="sl">
+          <div class="top"><span>ความหนาเส้น</span><b id="vLw">0</b></div>
+          <input id="aLw" type="range" min="1" max="12" step="1">
+        </div>
+        <div class="sl">
+          <div class="top"><span>ขนาดตัวอักษร</span><b id="vFs">0</b></div>
+          <input id="aFs" type="range" min="2" max="12" step="0.5">
+        </div>
+        <div class="row" style="margin-top:8px">
+          <button id="aDup" style="flex:1">⧉ ทำซ้ำ</button>
+          <button id="aDel" style="flex:1;color:var(--bad)">🗑️ ลบเส้นนี้</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="wrap" id="adjPanel">
     <div class="ctl">
       <div class="row">
         <button id="rotL" style="flex:1">↺ หมุนซ้าย</button>
@@ -283,7 +345,7 @@ async function idb(mode, fn) {
     });
   } catch (e) { return null; }
 }
-const persist = p => idb('readwrite', s => s.put({ id: p.id, blob: p.blob, auto: p.auto, own: p.own, rot: p.rot || 0, tilt: p.tilt || 0 }));
+const persist = p => idb('readwrite', s => s.put({ id: p.id, blob: p.blob, auto: p.auto, own: p.own, rot: p.rot || 0, tilt: p.tilt || 0, anno: p.anno || [] }));
 const unpersist = id => idb('readwrite', s => s.delete(id));
 
 /* ---------- รูป ---------- */
@@ -1007,6 +1069,7 @@ $('back').onclick = () => {
 };
 
 async function select(i) {
+  annoSel = -1;
   cur = i; const tok = ++selTok, p = photos[i];
   $('editTitle').textContent = 'ปรับรูป ' + (i + 1) + '/' + photos.length;
   strip($('editStrip'), i, j => select(j));
@@ -1021,7 +1084,7 @@ let curBmp = null;
 function buildSrc(fast) {
   const p = photos[cur], bmp = curBmp; if (!bmp || !p) return;
   const W = bmp.width;                                   // รูปเก่าอาจเป็น 1200 รูปใหม่อาจเป็น 1600
-  for (const c of [$('cBefore'), $('cAfter')]) if (c.width !== W) { c.width = W; c.height = W; }
+  for (const c of [$('cBefore'), $('cAfter'), $('cAnno')]) if (c.width !== W) { c.width = W; c.height = W; }
   drawOriented(cB, bmp, W, p);
   src = cB.getImageData(0, 0, W, W);
   const hw = Math.round(W / 2);
@@ -1045,7 +1108,7 @@ function render(fast) {
       cA.clearRect(0, 0, src.width, src.width);
       cA.drawImage(halfC, 0, 0, src.width, src.width);
     } else cA.putImageData(process(src, p.auto, S(p)), 0, 0);
-    showBgNote();
+    showBgNote(); drawAnnoLayer(); if (mode === 'anno') annoUI();
   });
 }
 
@@ -1137,15 +1200,17 @@ setSplit(0.5);
 let dragging = false;
 const stage = $('stage');
 stage.addEventListener('pointerdown', e => {
+  if (mode === 'anno') { annoDown(e); return; }
   if (pickMode) { doPick(e); return; }
   dragging = true; stage.setPointerCapture(e.pointerId);
   const r = stage.getBoundingClientRect(); setSplit((e.clientX - r.left) / r.width);
 });
 stage.addEventListener('pointermove', e => {
+  if (mode === 'anno') { annoMove(e); return; }
   if (!dragging) return;
   const r = stage.getBoundingClientRect(); setSplit((e.clientX - r.left) / r.width);
 });
-['pointerup', 'pointercancel'].forEach(t => stage.addEventListener(t, () => { dragging = false; }));
+['pointerup', 'pointercancel'].forEach(t => stage.addEventListener(t, e => { dragging = false; if (mode === 'anno') annoUp(e); }));
 
 /* แตะจุดสีขาว */
 function setPick(on) {
@@ -1192,6 +1257,235 @@ $('clearAll').onclick = () => {
   $('back').onclick();
 };
 
+/* =================== ใส่ขนาด (เส้นวัด + หัวลูกศร + ตัวเลข) =================== */
+let mode = 'adj', annoSel = -1, aDrag = null, prevSplit = 0.5;
+const ADEF = { head: 'tri', pos: 'above', color: '#111111', lw: 4, fs: 5, text: '10mm' };
+let aStyle = Object.assign({}, ADEF, lsGet('aStyle', {}));
+const cN = $('cAnno').getContext('2d');
+const annos = () => { const p = photos[cur]; if (!p) return []; return p.anno || (p.anno = []); };
+const FONT = '-apple-system,"Segoe UI",Roboto,"Noto Sans Thai",sans-serif';
+
+function setMode(m) {
+  mode = m;
+  document.querySelectorAll('#modeSeg button').forEach(b => b.classList.toggle('on', b.dataset.m === m));
+  const a = m === 'anno';
+  $('viewSeg').hidden = a; $('annoAdd').hidden = !a;
+  $('adjPanel').hidden = a; $('annoPanel').hidden = !a;
+  if (a) { setPick(false); prevSplit = split; setSplit(0); } else { annoSel = -1; setSplit(prevSplit); }
+  annoUI(); drawAnnoLayer();
+}
+document.querySelectorAll('#modeSeg button').forEach(b => b.onclick = () => setMode(b.dataset.m));
+
+/* วาดเส้นวัดทั้งหมดลง canvas (ใช้ทั้งพรีวิวและไฟล์ที่บันทึก) – พิกัดเก็บเป็นสัดส่วน 0–1 ของรูป */
+function drawAnnos(ctx, W, list, sel) {
+  list.forEach((a, idx) => {
+    const x1 = a.x1 * W, y1 = a.y1 * W, x2 = a.x2 * W, y2 = a.y2 * W;
+    const len = Math.hypot(x2 - x1, y2 - y1); if (len < 2) return;
+    const ux = (x2 - x1) / len, uy = (y2 - y1) / len, nx = -uy, ny = ux;
+    const lw = a.lw * W / 600, fs = a.fs * W / 100;
+    const light = /^#f/i.test(a.color) || a.color === '#ffb300';
+    ctx.save();
+    ctx.strokeStyle = ctx.fillStyle = a.color;
+    ctx.lineWidth = lw; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.shadowColor = light ? 'rgba(0,0,0,.55)' : 'rgba(255,255,255,.9)'; ctx.shadowBlur = Math.max(2, W * 0.004);
+    const H = Math.max(lw * 4, W * 0.022);              // ขนาดหัวลูกศร
+    const cut = a.head === 'tri' ? H * 0.9 : 0;         // หดปลายเส้นให้หัวสามเหลี่ยมแหลมคม
+    let gap = 0;
+    ctx.font = '700 ' + fs + 'px ' + FONT;
+    if (a.pos === 'box' && a.text) {                    // เว้นช่องกลางเส้นให้กล่องตัวเลข
+      const tw = ctx.measureText(a.text).width + fs * 0.8;
+      if (tw < len - 2 * cut) gap = tw / 2;
+    }
+    ctx.beginPath();
+    if (gap) {
+      ctx.moveTo(x1 + ux * cut, y1 + uy * cut); ctx.lineTo(x1 + ux * (len / 2 - gap), y1 + uy * (len / 2 - gap));
+      ctx.moveTo(x1 + ux * (len / 2 + gap), y1 + uy * (len / 2 + gap)); ctx.lineTo(x2 - ux * cut, y2 - uy * cut);
+    } else { ctx.moveTo(x1 + ux * cut, y1 + uy * cut); ctx.lineTo(x2 - ux * cut, y2 - uy * cut); }
+    ctx.stroke();
+    // หัวเส้นทั้งสองข้าง
+    for (const [px, py, dx, dy] of [[x1, y1, ux, uy], [x2, y2, -ux, -uy]]) {
+      ctx.beginPath();
+      if (a.head === 'tri') {
+        ctx.moveTo(px, py);
+        ctx.lineTo(px + dx * H + nx * H * 0.42, py + dy * H + ny * H * 0.42);
+        ctx.lineTo(px + dx * H - nx * H * 0.42, py + dy * H - ny * H * 0.42);
+        ctx.closePath(); ctx.fill();
+      } else if (a.head === 'dot') {
+        ctx.arc(px, py, Math.max(lw * 1.5, W * 0.008), 0, 2 * Math.PI); ctx.fill();
+      } else if (a.head === 'bar') {
+        ctx.moveTo(px + nx * H * 0.6, py + ny * H * 0.6); ctx.lineTo(px - nx * H * 0.6, py - ny * H * 0.6); ctx.stroke();
+      }
+    }
+    // ตัวเลข: หมุนตามเส้น แต่ไม่กลับหัว
+    if (a.text) {
+      let ang = Math.atan2(y2 - y1, x2 - x1);
+      if (ang > Math.PI / 2 - 1e-3 || ang < -Math.PI / 2 - 1e-3) ang += Math.PI;   // เส้นตั้ง: อ่านจากล่างขึ้นบน (แบบแบบงานเขียนแบบ)
+      ctx.translate((x1 + x2) / 2, (y1 + y2) / 2); ctx.rotate(ang);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      const off = a.pos === 'above' ? -(lw / 2 + fs * 0.65) : a.pos === 'below' ? (lw / 2 + fs * 0.7) : 0;
+      ctx.shadowBlur = 0;
+      if (a.pos === 'box') {
+        const tw = ctx.measureText(a.text).width + fs * 0.8, th = fs * 1.35, r = th * 0.3;
+        ctx.fillStyle = light ? '#222' : '#fff';
+        ctx.beginPath(); ctx.moveTo(-tw / 2 + r, -th / 2);
+        ctx.arcTo(tw / 2, -th / 2, tw / 2, th / 2, r); ctx.arcTo(tw / 2, th / 2, -tw / 2, th / 2, r);
+        ctx.arcTo(-tw / 2, th / 2, -tw / 2, -th / 2, r); ctx.arcTo(-tw / 2, -th / 2, tw / 2, -th / 2, r);
+        ctx.closePath(); ctx.fill();
+        ctx.lineWidth = Math.max(1, lw * 0.6); ctx.strokeStyle = a.color; ctx.stroke();
+        ctx.fillStyle = a.color;
+      } else {
+        ctx.lineWidth = fs * 0.2; ctx.strokeStyle = light ? 'rgba(0,0,0,.75)' : 'rgba(255,255,255,.95)';
+        ctx.strokeText(a.text, 0, off);
+      }
+      ctx.fillText(a.text, 0, off);
+    }
+    ctx.restore();
+    // จุดจับของเส้นที่เลือก (เฉพาะพรีวิว ไม่ติดไปในไฟล์)
+    if (idx === sel) {
+      ctx.save();
+      for (const [px, py] of [[x1, y1], [x2, y2]]) {
+        ctx.beginPath(); ctx.arc(px, py, W * 0.025, 0, 2 * Math.PI);
+        ctx.fillStyle = 'rgba(255,179,0,.25)'; ctx.fill();
+        ctx.lineWidth = W * 0.005; ctx.strokeStyle = '#ffb300'; ctx.stroke();
+      }
+      ctx.setLineDash([W * 0.012, W * 0.01]); ctx.lineWidth = W * 0.003; ctx.strokeStyle = '#ffb300';
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+      ctx.restore();
+    }
+  });
+}
+function drawAnnoLayer() {
+  const c = $('cAnno'), W = c.width;
+  cN.clearRect(0, 0, W, W);
+  if (cur < 0 || !photos[cur]) return;
+  drawAnnos(cN, W, annos(), mode === 'anno' ? annoSel : -1);
+}
+
+/* ---- แตะ / ลากบนรูป ---- */
+function stagePt(e) {
+  const r = stage.getBoundingClientRect();
+  return { u: clamp((e.clientX - r.left) / r.width, 0, 1), v: clamp((e.clientY - r.top) / r.height, 0, 1), px: r.width };
+}
+function snap(a, end) {                                 // เกือบแนวนอน/แนวตั้ง (±6°) → จัดให้ตรง
+  const ax = end === 1 ? a.x2 : a.x1, ay = end === 1 ? a.y2 : a.y1;   // ปลายที่ไม่ได้ลาก
+  const bx = end === 1 ? a.x1 : a.x2, by = end === 1 ? a.y1 : a.y2;
+  const ang = Math.abs(Math.atan2(by - ay, bx - ax) * 180 / Math.PI);
+  const nearH = ang < 6 || ang > 174, nearV = Math.abs(ang - 90) < 6;
+  if (end === 1) { if (nearH) a.y1 = a.y2; else if (nearV) a.x1 = a.x2; }
+  else { if (nearH) a.y2 = a.y1; else if (nearV) a.x2 = a.x1; }
+}
+function hitTest(pt) {
+  const list = annos(), R = 28 / pt.px;               // รัศมีแตะ ~28px บนจอ
+  if (annoSel >= 0 && list[annoSel]) {
+    const a = list[annoSel];
+    if (Math.hypot(pt.u - a.x1, pt.v - a.y1) < R) return { i: annoSel, part: 1 };
+    if (Math.hypot(pt.u - a.x2, pt.v - a.y2) < R) return { i: annoSel, part: 2 };
+  }
+  for (let i = list.length - 1; i >= 0; i--) {
+    const a = list[i], dx = a.x2 - a.x1, dy = a.y2 - a.y1, L2 = dx * dx + dy * dy || 1e-9;
+    const t = clamp(((pt.u - a.x1) * dx + (pt.v - a.y1) * dy) / L2, 0, 1);
+    const d = Math.hypot(pt.u - (a.x1 + t * dx), pt.v - (a.y1 + t * dy));
+    if (d < R * 0.8 + a.fs / 100 * 0.9) return { i, part: 0 };   // แตะเส้นหรือตัวเลข
+  }
+  return null;
+}
+function annoDown(e) {
+  if (cur < 0) return;
+  stage.setPointerCapture(e.pointerId);
+  const pt = stagePt(e), h = hitTest(pt);
+  if (h) {
+    annoSel = h.i;
+    aDrag = { part: h.part, u: pt.u, v: pt.v, orig: Object.assign({}, annos()[h.i]) };
+  } else {                                              // ลากบนที่ว่าง = วาดเส้นใหม่
+    const a = Object.assign({}, aStyle, { x1: pt.u, y1: pt.v, x2: pt.u, y2: pt.v });
+    annos().push(a); annoSel = annos().length - 1;
+    aDrag = { part: 2, isNew: true, u: pt.u, v: pt.v, orig: Object.assign({}, a) };
+  }
+  annoUI(); drawAnnoLayer();
+  if (aDrag.part) showLoupe(pt);
+}
+function annoMove(e) {
+  if (!aDrag) return;
+  const pt = stagePt(e), a = annos()[annoSel], o = aDrag.orig;
+  if (!a) return;
+  if (aDrag.part === 0) {
+    const du = clamp(pt.u - aDrag.u, -Math.min(o.x1, o.x2), 1 - Math.max(o.x1, o.x2));
+    const dv = clamp(pt.v - aDrag.v, -Math.min(o.y1, o.y2), 1 - Math.max(o.y1, o.y2));
+    a.x1 = o.x1 + du; a.x2 = o.x2 + du; a.y1 = o.y1 + dv; a.y2 = o.y2 + dv;
+  } else {
+    if (aDrag.part === 1) { a.x1 = pt.u; a.y1 = pt.v; } else { a.x2 = pt.u; a.y2 = pt.v; }
+    snap(a, aDrag.part);
+    drawAnnoLayer();
+    showLoupe({ u: aDrag.part === 1 ? a.x1 : a.x2, v: aDrag.part === 1 ? a.y1 : a.y2, px: pt.px });
+    return;
+  }
+  drawAnnoLayer();
+}
+function annoUp() {
+  if (!aDrag) return;
+  const list = annos(), a = list[annoSel];
+  if (aDrag.isNew && a && Math.hypot(a.x2 - a.x1, a.y2 - a.y1) * stage.getBoundingClientRect().width < 20) {
+    list.splice(annoSel, 1); annoSel = -1;              // แค่แตะที่ว่าง = ยกเลิกการเลือก ไม่สร้างเส้น
+  }
+  aDrag = null; $('loupe').hidden = true;
+  if (photos[cur]) persist(photos[cur]);
+  annoUI(); drawAnnoLayer();
+}
+/* แว่นขยายเหนือนิ้ว – เล็งปลายเส้นให้ตรงขอบสินค้า */
+function showLoupe(pt) {
+  const L = $('loupe'), lc = $('cLoupe'), lx = lc.getContext('2d'), W = $('cAfter').width;
+  const z = 3, srcSize = 120 / z * (W / pt.px);         // แว่น 120px บนจอ ขยาย 3 เท่า
+  const cx = pt.u * W, cy = pt.v * W;
+  lx.fillStyle = '#fff'; lx.fillRect(0, 0, lc.width, lc.height);
+  lx.drawImage($('cAfter'), cx - srcSize / 2, cy - srcSize / 2, srcSize, srcSize, 0, 0, lc.width, lc.height);
+  lx.drawImage($('cAnno'), cx - srcSize / 2, cy - srcSize / 2, srcSize, srcSize, 0, 0, lc.width, lc.height);
+  const sx = pt.u * pt.px, sy = pt.v * pt.px;
+  L.style.left = clamp(sx - 60, 0, pt.px - 120) + 'px';
+  L.style.top = (sy - 170 < 0 ? sy + 50 : sy - 170) + 'px';
+  L.hidden = false;
+}
+
+/* ---- แผงแก้ไขเส้นที่เลือก ---- */
+function annoUI() {
+  const list = annos(), a = list[annoSel];
+  $('annoEmpty').hidden = !!a; $('annoEdit').hidden = !a;
+  $('annoCount').textContent = list.length ? 'เส้นที่ ' + (annoSel + 1) + '/' + list.length : '';
+  if (!a) return;
+  if (document.activeElement !== $('aText')) $('aText').value = a.text || '';
+  document.querySelectorAll('#aHead button').forEach(b => b.classList.toggle('on', b.dataset.h === a.head));
+  document.querySelectorAll('#aPos button').forEach(b => b.classList.toggle('on', b.dataset.p === a.pos));
+  document.querySelectorAll('#aColor button').forEach(b => b.classList.toggle('on', b.dataset.c === a.color));
+  $('aLw').value = a.lw; $('vLw').textContent = a.lw;
+  $('aFs').value = a.fs; $('vFs').textContent = a.fs;
+}
+function annoSet(k, v) {                                // แก้เส้นที่เลือก + จำเป็นรูปแบบสำหรับเส้นถัดไป
+  const a = annos()[annoSel]; if (!a) return;
+  a[k] = v; aStyle[k] = v; lsSet('aStyle', aStyle);
+  persist(photos[cur]); annoUI(); drawAnnoLayer();
+}
+$('aText').addEventListener('input', e => annoSet('text', e.target.value));
+document.querySelectorAll('.chips button').forEach(b => b.onclick = () => {
+  const a = annos()[annoSel]; if (!a) return;
+  const u = b.dataset.u, num = (a.text || '').replace(/[^0-9.,/x×]/g, '') || '10';
+  annoSet('text', u === 'Ø' ? 'Ø' + num + 'mm' : u === 'M' ? 'M' + num : num + (u === 'นิ้ว' ? '"' : u));
+});
+document.querySelectorAll('#aHead button').forEach(b => b.onclick = () => annoSet('head', b.dataset.h));
+document.querySelectorAll('#aPos button').forEach(b => b.onclick = () => annoSet('pos', b.dataset.p));
+document.querySelectorAll('#aColor button').forEach(b => b.onclick = () => annoSet('color', b.dataset.c));
+$('aLw').addEventListener('input', e => annoSet('lw', +e.target.value));
+$('aFs').addEventListener('input', e => annoSet('fs', +e.target.value));
+$('aDel').onclick = () => { annos().splice(annoSel, 1); annoSel = -1; persist(photos[cur]); annoUI(); drawAnnoLayer(); };
+$('aDup').onclick = () => {
+  const a = annos()[annoSel]; if (!a) return;
+  const b = Object.assign({}, a, { y1: clamp(a.y1 + 0.08, 0, 1), y2: clamp(a.y2 + 0.08, 0, 1) });
+  annos().push(b); annoSel = annos().length - 1; persist(photos[cur]); annoUI(); drawAnnoLayer();
+};
+$('annoAdd').onclick = () => {
+  if (cur < 0) return;
+  annos().push(Object.assign({}, aStyle, { x1: 0.3, y1: 0.85, x2: 0.7, y2: 0.85 }));
+  annoSel = annos().length - 1; persist(photos[cur]); annoUI(); drawAnnoLayer();
+};
+
 /* =================== บันทึก / แชร์ =================== */
 function busy(txt) { $('busy').hidden = !txt; if (txt) $('busyTxt').textContent = txt; }
 const pad = n => String(n).padStart(2, '0');
@@ -1203,7 +1497,7 @@ async function buildFiles() {
   const files = [], c = mkCanvas(OUT), x = c.getContext('2d', { willReadFrequently: true });
   for (let i = 0; i < photos.length; i++) {
     const p = photos[i], png = bgOf(S(p)) === 'clear';
-    const key = JSON.stringify(S(p)) + OUT + '|' + (p.rot || 0) + '|' + (p.tilt || 0), name = fname(p, i, png);
+    const key = JSON.stringify(S(p)) + OUT + '|' + (p.rot || 0) + '|' + (p.tilt || 0) + JSON.stringify(p.anno || []), name = fname(p, i, png);
     if (!(p.out && p.out.key === key)) {
       busy('กำลังเตรียมรูป ' + (i + 1) + '/' + photos.length + '…');
       const bmp = await decode(p.blob), W = bmp.width;
@@ -1213,6 +1507,7 @@ async function buildFiles() {
       x.putImageData(process(x.getImageData(0, 0, W, W), p.auto, S(p)), 0, 0);
       let oc = c;
       if (W !== OUT) { oc = mkCanvas(OUT); const ox = oc.getContext('2d'); ox.imageSmoothingQuality = 'high'; ox.drawImage(c, 0, 0, OUT, OUT); }
+      if (p.anno && p.anno.length) drawAnnos(oc.getContext('2d'), oc.width, p.anno, -1);   // เส้นวัดขนาด
       const blob = await toBlob(oc, 0.92, png ? 'image/png' : 'image/jpeg');
       p.out = { key, blob };
     }
@@ -1259,7 +1554,7 @@ $('readyNo').onclick = () => { $('ready').hidden = true; };
   const recs = await idb('readonly', s => s.getAll());
   if (recs && recs.length) {
     recs.sort((a, b) => a.id - b.id);
-    photos = recs.filter(r => r.blob).map(r => ({ id: r.id, blob: r.blob, url: URL.createObjectURL(r.blob), auto: r.auto, own: r.own || null, rot: r.rot || 0, tilt: r.tilt || 0 }));
+    photos = recs.filter(r => r.blob).map(r => ({ id: r.id, blob: r.blob, url: URL.createObjectURL(r.blob), auto: r.auto, own: r.own || null, rot: r.rot || 0, tilt: r.tilt || 0, anno: r.anno || [] }));
     if (photos.length) toast('มีรูปค้างจากครั้งก่อน ' + photos.length + ' รูป', 3500);
   }
   refreshCam();
