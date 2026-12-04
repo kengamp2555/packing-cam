@@ -1,0 +1,803 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#111111">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>ถ่ายรูปสินค้า · KengAmp</title>
+<style>
+  :root{--bg:#111;--panel:#1c1c1e;--line:#2c2c2e;--txt:#f2f2f2;--mut:#9a9aa0;--acc:#ffb300;--ok:#34c759;--bad:#ff453a}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.4 -apple-system,"Segoe UI",Roboto,"Noto Sans Thai",sans-serif}
+  button{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px;cursor:pointer}
+  button:active{transform:scale(.97)}
+  button:disabled{opacity:.4}
+  button.acc{background:var(--acc);border-color:var(--acc);color:#111;font-weight:700}
+  .screen{min-height:100dvh;display:flex;flex-direction:column;padding-bottom:env(safe-area-inset-bottom)}
+  .screen[hidden]{display:none}
+  header{display:flex;align-items:center;gap:8px;padding:calc(env(safe-area-inset-top) + 8px) 12px 8px}
+  header h1{font-size:17px;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  header button{padding:7px 10px;font-size:14px}
+  select{font:inherit;font-size:13px;color:var(--txt);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px;max-width:42vw}
+
+  /* ===== กล้อง ===== */
+  #vf{position:relative;width:min(100vw,60dvh);aspect-ratio:1;margin:0 auto;overflow:hidden;background:#000;touch-action:none}
+  #video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform-origin:50% 50%}
+  #grid{position:absolute;inset:0;pointer-events:none;
+    background:linear-gradient(90deg,transparent calc(33.33% - .5px),rgba(255,255,255,.25) calc(33.33% - .5px),rgba(255,255,255,.25) calc(33.33% + .5px),transparent calc(33.33% + .5px),transparent calc(66.66% - .5px),rgba(255,255,255,.25) calc(66.66% - .5px),rgba(255,255,255,.25) calc(66.66% + .5px),transparent calc(66.66% + .5px)),
+               linear-gradient(0deg,transparent calc(33.33% - .5px),rgba(255,255,255,.25) calc(33.33% - .5px),rgba(255,255,255,.25) calc(33.33% + .5px),transparent calc(33.33% + .5px),transparent calc(66.66% - .5px),rgba(255,255,255,.25) calc(66.66% - .5px),rgba(255,255,255,.25) calc(66.66% + .5px),transparent calc(66.66% + .5px))}
+  #flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}
+  #flash.go{animation:fl .25s ease-out}
+  @keyframes fl{from{opacity:.85}to{opacity:0}}
+  #camMsg{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:20px;text-align:center;color:var(--mut)}
+  #zoomTag{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);background:rgba(0,0,0,.55);padding:3px 10px;border-radius:999px;font-weight:700;font-size:13px}
+  #zoomRow{display:flex;align-items:center;gap:8px;padding:10px 16px 0;width:min(100vw,60dvh);margin:0 auto}
+  #zoomRow input{flex:1}
+  .zq{padding:5px 9px;font-size:13px;border-radius:999px}
+  .strip{display:flex;gap:6px;overflow-x:auto;padding:10px 12px;min-height:76px;scrollbar-width:none}
+  .strip::-webkit-scrollbar{display:none}
+  .strip img{width:56px;height:56px;object-fit:cover;border-radius:8px;flex:none;border:2px solid transparent}
+  .strip .t{position:relative;flex:none}
+  .strip .t.sel img{border-color:var(--acc)}
+  .strip .t.own::after{content:"";position:absolute;right:3px;top:3px;width:9px;height:9px;border-radius:50%;background:var(--acc);border:1px solid #111}
+  .strip .empty{color:var(--mut);font-size:13px;align-self:center}
+  #camBar{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:10px;padding:4px 16px 10px}
+  #shot{width:76px;height:76px;border-radius:50%;background:#fff;border:5px solid #555;padding:0;box-shadow:0 0 0 3px #fff inset}
+  #shot:active{background:#ddd}
+  #torch{justify-self:start;font-size:22px;width:54px;height:54px;border-radius:50%;padding:0}
+  #torch.on{background:var(--acc);border-color:var(--acc)}
+  #toEdit{justify-self:end;padding:12px 14px}
+  #altRow{display:flex;gap:8px;justify-content:center;padding:0 16px 12px}
+  #altRow button{font-size:13px;padding:8px 10px;color:var(--mut)}
+
+  /* ===== ปรับรูป ===== */
+  #stage{position:relative;width:min(100vw,56dvh);aspect-ratio:1;margin:0 auto;background:#000;touch-action:none;overflow:hidden}
+  #stage canvas{position:absolute;inset:0;width:100%;height:100%}
+  #stage.pick{cursor:crosshair;outline:3px dashed var(--acc);outline-offset:-3px}
+  #handle{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:#fff;box-shadow:0 0 4px rgba(0,0,0,.6);pointer-events:none}
+  #handle::after{content:"⟷";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:#fff;color:#111;border-radius:999px;padding:2px 7px;font-size:13px;font-weight:700}
+  .lbl{position:absolute;top:8px;background:rgba(0,0,0,.6);padding:2px 9px;border-radius:999px;font-size:12px;pointer-events:none}
+  #lBefore{left:8px}#lAfter{right:8px}
+  #pickHint{position:absolute;left:0;right:0;bottom:0;background:rgba(0,0,0,.7);padding:8px;text-align:center;font-size:13px;pointer-events:none}
+  .seg{display:flex;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  .seg button{flex:1;border:0;border-radius:0;padding:8px 6px;font-size:14px;background:var(--panel)}
+  .seg button+button{border-left:1px solid var(--line)}
+  .seg button.on{background:var(--acc);color:#111;font-weight:700}
+  .wrap{width:min(100vw,560px);margin:0 auto;padding:0 14px}
+  #viewSeg{margin:10px auto 0;width:min(100vw - 28px,320px)}
+  .ctl{background:var(--panel);border-radius:14px;padding:12px;margin-top:8px}
+  .row{display:flex;align-items:center;gap:8px}
+  .sl{margin:10px 0 4px}
+  .sl .top{display:flex;justify-content:space-between;font-size:14px}
+  .sl .top b{color:var(--acc);font-variant-numeric:tabular-nums}
+  .sl input{width:100%;margin:6px 0 0}
+  .sl .ends{display:flex;justify-content:space-between;font-size:11px;color:var(--mut)}
+  input[type=range]{accent-color:var(--acc);height:28px}
+  .sw{display:flex;align-items:center;gap:10px;font-weight:600}
+  .sw input{width:22px;height:22px;accent-color:var(--acc)}
+  .small{font-size:12px;color:var(--mut)}
+  #exportBar{position:sticky;bottom:0;display:flex;gap:8px;padding:10px 14px calc(10px + env(safe-area-inset-bottom));background:linear-gradient(transparent,var(--bg) 30%);margin-top:auto}
+  #exportBar button{flex:1;padding:14px 8px}
+
+  #busy,#ready{position:fixed;inset:0;background:rgba(0,0,0,.75);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;z-index:20;text-align:center;padding:20px}
+  #busy[hidden],#ready[hidden]{display:none}
+  #ready button{font-size:18px;padding:16px 22px}
+  #toast{position:fixed;left:50%;bottom:calc(110px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#333;color:#fff;padding:10px 16px;border-radius:12px;z-index:30;max-width:90vw;text-align:center;opacity:0;transition:opacity .2s;pointer-events:none}
+  #toast.show{opacity:1}
+</style>
+</head>
+<body>
+
+<!-- ===== หน้าถ่ายรูป ===== -->
+<section id="cam" class="screen">
+  <header>
+    <h1>📷 ถ่ายรูปสินค้า</h1>
+    <select id="camSel" hidden title="เลือกกล้อง"></select>
+  </header>
+  <div id="vf">
+    <video id="video" playsinline webkit-playsinline muted autoplay></video>
+    <div id="grid"></div>
+    <div id="flash"></div>
+    <div id="zoomTag" hidden>1.0x</div>
+    <div id="camMsg"><span id="camMsgTxt">กำลังเปิดกล้อง…</span><button id="startCam" class="acc" hidden>เปิดกล้อง</button></div>
+  </div>
+  <div id="zoomRow" hidden>
+    <span>🔍</span><input id="zoom" type="range" min="1" max="4" step="0.1" value="1">
+    <button class="zq" data-z="1">1x</button><button class="zq" data-z="2">2x</button><button class="zq" data-z="3">3x</button>
+  </div>
+  <div id="camStrip" class="strip"></div>
+  <div id="camBar">
+    <button id="torch" style="visibility:hidden" title="ไฟฉาย">🔦</button>
+    <button id="shot" aria-label="ถ่ายรูป" disabled></button>
+    <button id="toEdit" class="acc" disabled>ปรับรูป ›</button>
+  </div>
+  <div id="altRow">
+    <button id="fileCam">📸 ใช้แอปกล้อง</button>
+    <button id="fileLib">🖼️ เลือกจากคลังรูป</button>
+  </div>
+  <input id="fCam" type="file" accept="image/*" capture="environment" hidden>
+  <input id="fLib" type="file" accept="image/*" multiple hidden>
+</section>
+
+<!-- ===== หน้าปรับรูป ===== -->
+<section id="edit" class="screen" hidden>
+  <header>
+    <button id="back">‹ ถ่ายเพิ่ม</button>
+    <h1 id="editTitle">ปรับรูป</h1>
+    <button id="del" title="ลบรูปนี้">🗑️</button>
+    <button id="clearAll" title="ล้างรูปทั้งหมด">🧹 ชุดใหม่</button>
+  </header>
+  <div id="stage">
+    <canvas id="cAfter" width="1200" height="1200"></canvas>
+    <canvas id="cBefore" width="1200" height="1200"></canvas>
+    <div id="handle"></div>
+    <span class="lbl" id="lBefore">ก่อน</span><span class="lbl" id="lAfter">หลัง</span>
+    <div id="pickHint" hidden>👆 แตะจุดที่ควรเป็น <b>สีขาว/เทา</b> เช่น กระดาษพื้นหลัง</div>
+  </div>
+  <div class="seg" id="viewSeg">
+    <button data-v="1">ก่อน</button><button data-v="0.5" class="on">เทียบ</button><button data-v="0">หลัง</button>
+  </div>
+  <div id="editStrip" class="strip"></div>
+  <div class="wrap">
+    <div class="ctl">
+      <div class="seg" id="scopeSeg">
+        <button data-s="all" class="on">ใช้ค่ากับทุกรูป</button><button data-s="own">ปรับเฉพาะรูปนี้</button>
+      </div>
+      <div class="small" id="scopeNote" style="margin-top:6px">ค่าที่ปรับจะใช้กับทุกรูปที่ยังไม่ได้ตั้งค่าเฉพาะ</div>
+    </div>
+    <div class="ctl">
+      <label class="sw"><input type="checkbox" id="auto"> ✨ ปรับอัตโนมัติ (แสง + สีขาว)</label>
+      <div class="sl">
+        <div class="top"><span>☀️ ความสว่าง</span><b id="vBright">0</b></div>
+        <input id="bright" type="range" min="-100" max="100" step="1">
+        <div class="ends"><span>มืดลง</span><span>สว่างขึ้น</span></div>
+      </div>
+      <div class="sl">
+        <div class="top"><span>⚪ สมดุลสีขาว</span><b id="vTemp">0</b></div>
+        <input id="temp" type="range" min="-100" max="100" step="1">
+        <div class="ends"><span>เย็น (ฟ้า)</span><span>อุ่น (เหลือง)</span></div>
+      </div>
+      <div class="row" style="margin-top:4px">
+        <button id="pickBtn" style="flex:1">👆 แตะจุดสีขาวในรูป</button>
+        <button id="pickClear" hidden>✕ ยกเลิกจุดขาว</button>
+      </div>
+      <div class="sl">
+        <div class="top"><span>🔪 ความคมชัด</span><b id="vSharp">0</b></div>
+        <input id="sharp" type="range" min="0" max="100" step="1">
+        <div class="ends"><span>ไม่เพิ่ม</span><span>คมมาก</span></div>
+      </div>
+      <button id="reset" style="width:100%;margin-top:6px">↺ กลับเป็นค่าเริ่มต้น</button>
+    </div>
+    <p class="small">รูปที่บันทึก: จัตุรัส 1200×1200 JPG · iPhone: กด “แชร์” แล้วเลือก “บันทึกรูปภาพ” เพื่อเก็บเข้าแอปรูปภาพ</p>
+  </div>
+  <div id="exportBar">
+    <button id="save">💾 บันทึกลงเครื่อง</button>
+    <button id="share" class="acc">📤 แชร์ / เก็บเข้าคลังรูป</button>
+  </div>
+</section>
+
+<div id="busy" hidden><div style="font-size:28px">⏳</div><div id="busyTxt">กำลังเตรียมรูป…</div></div>
+<div id="ready" hidden><div>เตรียมรูปเสร็จแล้ว</div><button id="readyBtn" class="acc">📤 แตะเพื่อแชร์</button><button id="readyNo">ยกเลิก</button></div>
+<div id="toast"></div>
+
+<script>
+'use strict';
+/* แอปถ่ายรูปสินค้า KengAmp – ทำงานในเครื่องทั้งหมด ไม่ส่งรูปไปที่ใด (รูปค้างเก็บใน IndexedDB ของเบราว์เซอร์) */
+const $ = id => document.getElementById(id);
+const OUT = 1200;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+
+/* ---------- ค่าที่จำไว้ ---------- */
+const LS = 'kgphoto.';
+const lsGet = (k, d) => { try { const v = localStorage.getItem(LS + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } };
+const lsSet = (k, v) => { try { localStorage.setItem(LS + k, JSON.stringify(v)); } catch (e) {} };
+const DEF = { auto: true, bright: 0, temp: 0, sharp: 40, pick: null };
+let G = Object.assign({}, DEF, lsGet('g', {}));
+
+let toastT;
+function toast(msg, ms) {
+  const t = $('toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), ms || 2500);
+}
+
+/* ---------- เก็บรูปค้างไว้ในเครื่อง (กันรูปหายถ้าหน้าเว็บรีโหลด) ---------- */
+let dbP = null;
+function db() {
+  if (!dbP) dbP = new Promise((res, rej) => {
+    const r = indexedDB.open('kengamp-photo', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('photos', { keyPath: 'id' });
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+  return dbP;
+}
+async function idb(mode, fn) {
+  try {
+    const d = await db();
+    return await new Promise((res, rej) => {
+      const tx = d.transaction('photos', mode), req = fn(tx.objectStore('photos'));
+      tx.oncomplete = () => res(req && req.result); tx.onerror = () => rej(tx.error);
+    });
+  } catch (e) { return null; }
+}
+const persist = p => idb('readwrite', s => s.put({ id: p.id, blob: p.blob, auto: p.auto, own: p.own }));
+const unpersist = id => idb('readwrite', s => s.delete(id));
+
+/* ---------- รูป ---------- */
+let photos = [];      // {id, blob, url, auto, own}
+let idSeq = 0;
+
+function loadImg(url) {
+  return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+}
+async function decode(blob) {
+  if (window.createImageBitmap) { try { return await createImageBitmap(blob); } catch (e) {} }
+  const u = URL.createObjectURL(blob);
+  try { return await loadImg(u); } finally { setTimeout(() => URL.revokeObjectURL(u), 1000); }
+}
+function mkCanvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h || w; return c; }
+const toBlob = (c, q) => new Promise(r => c.toBlob(r, 'image/jpeg', q));
+
+/* ย่อทีละครึ่งเพื่อให้ภาพไม่แตก (Safari ไม่สนใจ imageSmoothingQuality) */
+function cropSquare(source, sx, sy, side) {
+  let cur = source, cx = sx, cy = sy, cs = side;
+  while (cs > OUT * 2) {
+    const n = Math.round(cs / 2), t = mkCanvas(n), x = t.getContext('2d');
+    x.imageSmoothingQuality = 'high';
+    x.drawImage(cur, cx, cy, cs, cs, 0, 0, n, n);
+    cur = t; cx = cy = 0; cs = n;
+  }
+  const c = mkCanvas(OUT), x = c.getContext('2d');
+  x.imageSmoothingQuality = 'high';
+  x.drawImage(cur, cx, cy, cs, cs, 0, 0, OUT, OUT);
+  return c;
+}
+
+async function addPhoto(canvas) {
+  const data = canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, OUT, OUT).data;
+  const auto = analyze(data);
+  const blob = await toBlob(canvas, 0.95);
+  const p = { id: Date.now() * 100 + (idSeq++ % 100), blob, url: URL.createObjectURL(blob), auto, own: null };
+  photos.push(p);
+  persist(p);
+  refreshCam();
+  return p;
+}
+
+/* ---------- วิเคราะห์ภาพเพื่อปรับอัตโนมัติ ---------- */
+function analyze(d) {
+  const n = d.length / 4, step = Math.max(1, Math.floor(n / 40000));
+  const hY = new Uint32Array(256);
+  let cnt = 0, gr = 0, gg = 0, gb = 0, gn = 0;
+  for (let k = 0; k < n; k += step) {
+    const i = k * 4, r = d[i], g = d[i + 1], b = d[i + 2];
+    const mx = r > g ? (r > b ? r : b) : (g > b ? g : b), y = (r * 77 + g * 150 + b * 29) >> 8;
+    if (mx < 250) { hY[y]++; cnt++; }
+    if (y > 25 && y < 235) { gr += r; gg += g; gb += b; gn++; }
+  }
+  const pct = (h, tot, q) => { let a = 0; const t = tot * q; for (let i = 0; i < 256; i++) { a += h[i]; if (a >= t) return i; } return 255; };
+
+  // สมดุลสีขาว: ส่วนที่สว่างที่สุด (มักเป็นพื้นหลังขาว) + ค่าเฉลี่ยทั้งภาพ เล็กน้อย
+  let gain = [1, 1, 1];
+  let wp = 0, pc = [1, 1, 1], py = 1;
+  if (cnt > 200) {
+    const thr = pct(hY, cnt, 0.97);
+    let pr = 0, pg = 0, pb = 0, pn = 0;
+    for (let k = 0; k < n; k += step) {
+      const i = k * 4, r = d[i], g = d[i + 1], b = d[i + 2];
+      const mx = r > g ? (r > b ? r : b) : (g > b ? g : b), y = (r * 77 + g * 150 + b * 29) >> 8;
+      if (y >= thr && mx < 250) { pr += r; pg += g; pb += b; pn++; }
+    }
+    if (pn) {
+      pc = [pr / pn, pg / pn, pb / pn];
+      py = (pc[0] * 77 + pc[1] * 150 + pc[2] * 29) / 256;
+      const chroma = (Math.max(...pc) - Math.min(...pc)) / Math.max(1, Math.max(...pc));
+      wp = py < 90 ? 0.3 : chroma < 0.2 ? 0.95 : chroma < 0.45 ? 0.8 : 0.35;   // พื้นหลังมักเป็นกระดาษขาวใต้ไฟสีเหลือง
+    }
+  }
+  let gw = [1, 1, 1], wg = 0;
+  if (gn > 200) {
+    const m = [gr / gn, gg / gn, gb / gn], my = (m[0] * 77 + m[1] * 150 + m[2] * 29) / 256;
+    gw = m.map(v => my / Math.max(1, v)); wg = wp > 0.5 ? 0.05 : 0.25;
+  }
+  gain = gain.map((_, c) => clamp(1 + wp * (py / Math.max(1, pc[c]) - 1) + wg * (gw[c] - 1), 0.6, 1.7));
+  const kn = gain[0] * 0.299 + gain[1] * 0.587 + gain[2] * 0.114;
+  gain = gain.map(v => v / kn);
+
+  // แสง: ยืดช่วงมืด–สว่าง แล้วยกเงาให้สว่างขึ้นถ้าภาพมืด
+  const h2 = new Uint32Array(256); let n2 = 0;
+  for (let k = 0; k < n; k += step) {
+    const i = k * 4;
+    const y = Math.min(255, (d[i] * gain[0] * 77 + d[i + 1] * gain[1] * 150 + d[i + 2] * gain[2] * 29) >> 8);
+    h2[y]++; n2++;
+  }
+  let lo = Math.min(pct(h2, n2, 0.005), 40), hi = Math.max(pct(h2, n2, 0.995), 150);
+  if (hi - lo < 80) hi = Math.min(255, lo + 80);
+  const med = pct(h2, n2, 0.5), m = clamp((med - lo) / (hi - lo), 0.02, 0.98);
+  const gamma = clamp(Math.log(0.47) / Math.log(m), 0.6, 1.0);
+  return { g: gain, lo, hi, gamma };
+}
+
+/* ---------- ประมวลผลภาพ (ตารางค่าสี + เพิ่มความคม) ---------- */
+function luts(a, s) {
+  let g = [1, 1, 1], lo = 0, hi = 255, gam = 1;
+  if (s.auto) { g = a.g.slice(); lo = a.lo; hi = a.hi; gam = a.gamma; }
+  if (s.pick) g = s.pick.slice();
+  const k = s.temp / 100 * 0.18;
+  g[0] *= 1 + k; g[2] *= 1 - k;
+  gam *= Math.pow(2, -s.bright / 75);
+  const span = Math.max(1, hi - lo);
+  return g.map(gc => {
+    const L = new Uint8ClampedArray(256);
+    for (let x = 0; x < 256; x++) { let v = (x * gc - lo) / span; v = v < 0 ? 0 : v > 1 ? 1 : v; L[x] = Math.round(255 * Math.pow(v, gam)); }
+    return L;
+  });
+}
+let bufA = null, outImg = null;
+function process(src, a, s) {
+  const w = src.width, h = src.height, d = src.data, len = d.length;
+  if (!bufA || bufA.length !== len) { bufA = new Uint8ClampedArray(len); outImg = new ImageData(w, h); }
+  const [LR, LG, LB] = luts(a, s), t = bufA;
+  for (let i = 0; i < len; i += 4) { t[i] = LR[d[i]]; t[i + 1] = LG[d[i + 1]]; t[i + 2] = LB[d[i + 2]]; t[i + 3] = 255; }
+  const o = outImg.data; o.set(t);
+  const amt = s.sharp / 100 * 1.5;
+  if (amt > 0) {
+    const row = w * 4;
+    for (let y = 1; y < h - 1; y++) {
+      for (let x = 1; x < w - 1; x++) {
+        const i = y * row + x * 4;
+        for (let c = 0; c < 3; c++) {
+          const j = i + c, v = t[j];
+          const blur = (4 * v + 2 * (t[j - 4] + t[j + 4] + t[j - row] + t[j + row]) + t[j - row - 4] + t[j - row + 4] + t[j + row - 4] + t[j + row + 4]) >> 4;
+          const diff = v - blur;
+          if (diff > 2 || diff < -2) o[j] = v + amt * diff;
+        }
+      }
+    }
+  }
+  return outImg;
+}
+
+/* =================== กล้อง =================== */
+const video = $('video');
+let stream = null, track = null, starting = false, hwZoom = null, zoomV = 1, torchOn = false;
+let camPref = lsGet('cam', 'auto'), lastCam = lsGet('lastCam', '');
+
+function stopStream() {
+  if (stream) stream.getTracks().forEach(t => { t.onended = null; t.stop(); });
+  stream = null; track = null; torchOn = false;
+}
+async function listCams() {
+  try { return (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput'); } catch (e) { return []; }
+}
+/* iPhone Pro: กล้องเสมือน Triple/Dual Wide สลับไปเลนส์ macro ให้เองเมื่อถือใกล้ (เหมือน Packing Cam) */
+async function preferredCameraId() {
+  const cams = (await listCams()).filter(c => !/front|หน้า/i.test(c.label));
+  for (const re of [/triple|สาม/i, /dual wide|คู่แบบกว้าง/i, /dual|คู่/i]) {
+    const d = cams.find(c => re.test(c.label));
+    if (d) return d.deviceId;
+  }
+  return null;
+}
+async function getStream(id) {
+  const base = id ? { deviceId: { exact: id } } : { facingMode: { ideal: 'environment' } };
+  const tries = [
+    { width: { ideal: 2592 }, height: { ideal: 1944 } },
+    { width: { ideal: 1920 }, height: { ideal: 1440 } },
+    {}
+  ];
+  let err;
+  for (const t of tries) {
+    try { return await navigator.mediaDevices.getUserMedia({ video: Object.assign({}, t, base), audio: false }); } catch (e) { err = e; }
+  }
+  throw err;
+}
+function camMsg(txt, btn) {
+  $('camMsg').hidden = !txt; $('camMsgTxt').textContent = txt || ''; $('startCam').hidden = !btn;
+}
+
+async function startCam() {
+  if (starting) return;
+  starting = true;
+  camMsg('กำลังเปิดกล้อง…');
+  $('shot').disabled = true;
+  try {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('no camera api');
+    stopStream();
+    const wanted = camPref !== 'auto' ? camPref : (lastCam || null);
+    try { stream = await getStream(wanted); }
+    catch (e) {
+      if (!wanted) throw e;
+      camPref = 'auto'; lastCam = ''; lsSet('cam', camPref); lsSet('lastCam', '');
+      stream = await getStream(null);
+    }
+    if (camPref === 'auto' && !lastCam) {           // ครั้งแรกเท่านั้น: หากล้องที่โฟกัสใกล้ได้ดีที่สุด
+      const id = await preferredCameraId();
+      const cur = stream.getVideoTracks()[0].getSettings().deviceId;
+      if (id && id !== cur) {
+        stopStream();
+        try { stream = await getStream(id); } catch (e) { stream = await getStream(null); }
+      }
+    }
+    if (camPref === 'auto') {
+      const used = stream.getVideoTracks()[0].getSettings().deviceId;
+      if (used && used !== lastCam) { lastCam = used; lsSet('lastCam', used); }
+    }
+    track = stream.getVideoTracks()[0];
+    track.onended = () => { if (!document.hidden && !$('cam').hidden) startCam(); };
+    video.srcObject = stream;
+    await new Promise(r => { if (video.readyState >= 1) r(); else video.onloadedmetadata = r; });
+    await video.play();
+    await tuneTrack();
+    await sleep(300);
+    if (!video.videoWidth) throw new Error('black');
+    camMsg('');
+    $('shot').disabled = false;
+    fillCamSel();
+    keepAwake();
+  } catch (e) {
+    camMsg('เปิดกล้องในหน้าเว็บไม่ได้ – แตะปุ่มเพื่อลองใหม่ หรือใช้ “ใช้แอปกล้อง” ด้านล่าง', true);
+  } finally {
+    starting = false;
+  }
+}
+$('startCam').onclick = startCam;
+
+async function fillCamSel() {
+  const cams = (await listCams()).filter(c => !/front|หน้า|user/i.test(c.label));
+  const sel = $('camSel');
+  if (cams.length < 2) { sel.hidden = true; return; }
+  sel.innerHTML = '<option value="auto">กล้อง: อัตโนมัติ</option>' +
+    cams.map((c, i) => '<option value="' + c.deviceId + '">' + (c.label || ('กล้อง ' + (i + 1))).replace(/[<>&"]/g, '') + '</option>').join('');
+  sel.value = camPref; if (sel.value !== camPref) sel.value = 'auto';
+  sel.hidden = false;
+}
+$('camSel').onchange = e => {
+  camPref = e.target.value; lsSet('cam', camPref);
+  if (camPref === 'auto') { lastCam = ''; lsSet('lastCam', ''); }
+  startCam();
+};
+
+const caps = () => { try { return track && track.getCapabilities ? track.getCapabilities() : {}; } catch (e) { return {}; } };
+async function tuneTrack() {
+  const c = caps();
+  if (c.focusMode && c.focusMode.includes('continuous')) {
+    try { await track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }); } catch (e) {}
+  }
+  const z = $('zoom');
+  if (c.zoom && c.zoom.max > c.zoom.min) {
+    hwZoom = { min: c.zoom.min, max: Math.min(c.zoom.max, 10) };
+    z.min = hwZoom.min; z.max = hwZoom.max; z.step = c.zoom.step || 0.1;
+  } else {
+    hwZoom = null;                       // ซูมดิจิทัล (ครอปจากภาพกล้อง)
+    z.min = 1; z.max = 4; z.step = 0.1;
+  }
+  $('zoomRow').hidden = false;
+  document.querySelectorAll('.zq').forEach(b => b.hidden = +b.dataset.z > +z.max || +b.dataset.z < +z.min);
+  setZoom(hwZoom ? Math.max(hwZoom.min, lsGet('zoom', hwZoom.min)) : 1);
+  $('torch').hidden = false; $('torch').style.visibility = c.torch ? '' : 'hidden';
+  $('torch').classList.remove('on');
+}
+let zoomApplyQ = false;
+function setZoom(v) {
+  const z = $('zoom');
+  zoomV = clamp(+v, +z.min, +z.max);
+  z.value = zoomV;
+  $('zoomTag').textContent = zoomV.toFixed(1) + 'x';
+  $('zoomTag').hidden = zoomV <= +z.min + 0.01;
+  if (hwZoom) {
+    video.style.transform = '';
+    lsSet('zoom', zoomV);
+    if (!zoomApplyQ) {
+      zoomApplyQ = true;
+      requestAnimationFrame(() => { zoomApplyQ = false; if (track) track.applyConstraints({ advanced: [{ zoom: zoomV }] }).catch(() => {}); });
+    }
+  } else {
+    video.style.transform = zoomV > 1 ? 'scale(' + zoomV + ')' : '';
+  }
+}
+$('zoom').oninput = e => setZoom(e.target.value);
+document.querySelectorAll('.zq').forEach(b => b.onclick = () => setZoom(b.dataset.z));
+
+/* ถ่างสองนิ้วบนช่องมองภาพเพื่อซูม */
+const pts = new Map(); let pinch0 = null;
+const pdist = () => { const [a, b] = [...pts.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]) || 1; };
+$('vf').addEventListener('pointerdown', e => { pts.set(e.pointerId, [e.clientX, e.clientY]); if (pts.size === 2) pinch0 = { d: pdist(), z: zoomV }; });
+$('vf').addEventListener('pointermove', e => {
+  if (!pts.has(e.pointerId)) return;
+  pts.set(e.pointerId, [e.clientX, e.clientY]);
+  if (pinch0 && pts.size === 2) setZoom(pinch0.z * pdist() / pinch0.d);
+});
+['pointerup', 'pointercancel', 'pointerleave'].forEach(t => $('vf').addEventListener(t, e => { pts.delete(e.pointerId); if (pts.size < 2) pinch0 = null; }));
+
+/* ไฟฉาย */
+async function setTorch(on) {
+  if (!track) return;
+  try { await track.applyConstraints({ advanced: [{ torch: on }] }); torchOn = on; }
+  catch (e) { torchOn = false; if (on) toast('เปิดไฟฉายไม่สำเร็จ'); }
+  $('torch').classList.toggle('on', torchOn);
+}
+$('torch').onclick = () => setTorch(!torchOn);
+
+/* ถ่าย */
+$('shot').onclick = async () => {
+  if (!video.videoWidth) return;
+  const vw = video.videoWidth, vh = video.videoHeight;
+  const side = Math.min(vw, vh) / (hwZoom ? 1 : zoomV);
+  const f = $('flash'); f.classList.remove('go'); void f.offsetWidth; f.classList.add('go');
+  if (navigator.vibrate) navigator.vibrate(30);
+  const c = cropSquare(video, (vw - side) / 2, (vh - side) / 2, side);
+  await addPhoto(c);
+  const s = $('camStrip'); s.scrollLeft = s.scrollWidth;
+};
+
+/* ถ่ายด้วยแอปกล้อง / เลือกจากคลังรูป (ครอปตรงกลางเป็นจัตุรัส) */
+$('fileCam').onclick = () => $('fCam').click();
+$('fileLib').onclick = () => $('fLib').click();
+async function importFiles(list) {
+  const files = [...list]; if (!files.length) return;
+  busy('กำลังนำเข้ารูป…');
+  try {
+    for (let i = 0; i < files.length; i++) {
+      busy('กำลังนำเข้ารูป ' + (i + 1) + '/' + files.length + '…');
+      const u = URL.createObjectURL(files[i]);
+      try {
+        const img = await loadImg(u), w = img.naturalWidth, h = img.naturalHeight, s = Math.min(w, h);
+        await addPhoto(cropSquare(img, (w - s) / 2, (h - s) / 2, s));
+      } catch (e) { toast('เปิดไฟล์ ' + files[i].name + ' ไม่ได้'); }
+      finally { URL.revokeObjectURL(u); }
+    }
+  } finally { busy(null); }
+  const s = $('camStrip'); s.scrollLeft = s.scrollWidth;
+}
+$('fCam').onchange = e => { importFiles(e.target.files); e.target.value = ''; };
+$('fLib').onchange = e => { importFiles(e.target.files); e.target.value = ''; };
+
+/* จอไม่ดับขณะถ่าย */
+let wakeLock = null;
+async function keepAwake() {
+  try { if ('wakeLock' in navigator && !wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.onrelease = () => { wakeLock = null; }; } } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  if (!$('cam').hidden) { keepAwake(); if (!track || track.readyState === 'ended') startCam(); }
+});
+
+/* แถบรูปย่อ */
+function strip(el, selIdx, onTap) {
+  el.innerHTML = '';
+  if (!photos.length) { el.innerHTML = '<span class="empty">ยังไม่มีรูป – กดปุ่มขาวเพื่อถ่าย ถ่ายได้หลายรูปต่อกัน</span>'; return; }
+  photos.forEach((p, i) => {
+    const d = document.createElement('div');
+    d.className = 't' + (i === selIdx ? ' sel' : '') + (p.own ? ' own' : '');
+    const im = document.createElement('img'); im.src = p.url; im.alt = 'รูปที่ ' + (i + 1);
+    d.appendChild(im); d.onclick = () => onTap(i); el.appendChild(d);
+  });
+}
+function refreshCam() {
+  strip($('camStrip'), -1, i => openEditor(i));
+  $('toEdit').disabled = !photos.length;
+  $('toEdit').textContent = photos.length ? 'ปรับรูป (' + photos.length + ') ›' : 'ปรับรูป ›';
+}
+$('toEdit').onclick = () => openEditor(0);
+
+/* =================== ปรับรูป =================== */
+let cur = -1, src = null, selTok = 0, pickMode = false, split = 0.5;
+const cA = $('cAfter').getContext('2d'), cB = $('cBefore').getContext('2d', { willReadFrequently: true });
+const S = p => p.own || G;
+
+function openEditor(i) {
+  if (!photos.length) return;
+  if (torchOn) setTorch(false);
+  if (track) track.enabled = false;          // พักกล้องระหว่างปรับรูป
+  $('cam').hidden = true; $('edit').hidden = false;
+  window.scrollTo(0, 0);
+  select(clamp(i, 0, photos.length - 1));
+}
+$('back').onclick = () => {
+  setPick(false);
+  $('edit').hidden = true; $('cam').hidden = false;
+  refreshCam();
+  if (track && track.readyState === 'live') track.enabled = true; else startCam();
+  keepAwake();
+};
+
+async function select(i) {
+  cur = i; const tok = ++selTok, p = photos[i];
+  $('editTitle').textContent = 'ปรับรูป ' + (i + 1) + '/' + photos.length;
+  strip($('editStrip'), i, j => select(j));
+  syncUI();
+  const bmp = await decode(p.blob);
+  if (tok !== selTok) return;
+  cB.drawImage(bmp, 0, 0, OUT, OUT);
+  if (bmp.close) bmp.close();
+  src = cB.getImageData(0, 0, OUT, OUT);
+  render();
+}
+
+let rq = false;
+function render() {
+  if (rq) return; rq = true;
+  requestAnimationFrame(() => {
+    rq = false;
+    if (!src || cur < 0) return;
+    const p = photos[cur];
+    cA.putImageData(process(src, p.auto, S(p)), 0, 0);
+  });
+}
+
+function syncUI() {
+  const p = photos[cur]; if (!p) return;
+  const s = S(p);
+  $('auto').checked = s.auto;
+  $('bright').value = s.bright; $('vBright').textContent = (s.bright > 0 ? '+' : '') + s.bright;
+  $('temp').value = s.temp; $('vTemp').textContent = (s.temp > 0 ? '+' : '') + s.temp;
+  $('sharp').value = s.sharp; $('vSharp').textContent = s.sharp;
+  $('pickClear').hidden = !s.pick;
+  $('pickBtn').textContent = s.pick ? '👆 ตั้งจุดขาวใหม่' : '👆 แตะจุดสีขาวในรูป';
+  document.querySelectorAll('#scopeSeg button').forEach(b => b.classList.toggle('on', b.dataset.s === (p.own ? 'own' : 'all')));
+  const others = photos.filter(x => x.own).length;
+  $('scopeNote').textContent = p.own
+    ? 'รูปนี้ใช้ค่าของตัวเอง (มีจุดสีส้มที่รูปย่อ) – เลือก “ใช้ค่ากับทุกรูป” เพื่อกลับไปใช้ค่ารวม'
+    : 'ค่าที่ปรับจะใช้กับทุกรูป' + (others ? ' ยกเว้น ' + others + ' รูปที่ตั้งค่าเฉพาะไว้' : '');
+}
+
+let saveT;
+function commit() {
+  const p = photos[cur];
+  if (p.own) { clearTimeout(saveT); saveT = setTimeout(() => persist(p), 400); }
+  else lsSet('g', G);
+  syncUI(); render();
+}
+['bright', 'temp', 'sharp'].forEach(k => $(k).addEventListener('input', e => { S(photos[cur])[k] = +e.target.value; commit(); }));
+$('auto').onchange = e => { S(photos[cur]).auto = e.target.checked; commit(); };
+$('reset').onclick = () => { Object.assign(S(photos[cur]), DEF, { pick: null }); commit(); };
+document.querySelectorAll('#scopeSeg button').forEach(b => b.onclick = () => {
+  const p = photos[cur];
+  if (b.dataset.s === 'own' && !p.own) p.own = Object.assign({}, G);
+  if (b.dataset.s === 'all' && p.own) p.own = null;
+  persist(p); strip($('editStrip'), cur, j => select(j)); commit();
+});
+
+/* เทียบก่อน–หลัง: ลากเส้นแบ่งบนรูป หรือกดปุ่ม ก่อน / เทียบ / หลัง */
+function setSplit(f) {
+  split = clamp(f, 0, 1);
+  $('cBefore').style.clipPath = 'inset(0 ' + ((1 - split) * 100) + '% 0 0)';
+  $('handle').style.left = (split * 100) + '%';
+  $('handle').hidden = split <= 0 || split >= 1;
+  $('lBefore').hidden = split <= 0.05; $('lAfter').hidden = split >= 0.95;
+  document.querySelectorAll('#viewSeg button').forEach(b => b.classList.toggle('on', Math.abs(+b.dataset.v - split) < 0.01));
+}
+document.querySelectorAll('#viewSeg button').forEach(b => b.onclick = () => setSplit(+b.dataset.v));
+setSplit(0.5);
+
+let dragging = false;
+const stage = $('stage');
+stage.addEventListener('pointerdown', e => {
+  if (pickMode) { doPick(e); return; }
+  dragging = true; stage.setPointerCapture(e.pointerId);
+  const r = stage.getBoundingClientRect(); setSplit((e.clientX - r.left) / r.width);
+});
+stage.addEventListener('pointermove', e => {
+  if (!dragging) return;
+  const r = stage.getBoundingClientRect(); setSplit((e.clientX - r.left) / r.width);
+});
+['pointerup', 'pointercancel'].forEach(t => stage.addEventListener(t, () => { dragging = false; }));
+
+/* แตะจุดสีขาว */
+function setPick(on) {
+  pickMode = on; stage.classList.toggle('pick', on); $('pickHint').hidden = !on;
+  if (on) { setSplit(1); window.scrollTo({ top: 0, behavior: 'smooth' }); }   // ให้แตะบนภาพต้นฉบับ
+}
+$('pickBtn').onclick = () => setPick(!pickMode);
+$('pickClear').onclick = () => { S(photos[cur]).pick = null; commit(); toast('ยกเลิกจุดขาวแล้ว'); };
+function doPick(e) {
+  if (!src) return;
+  const r = stage.getBoundingClientRect();
+  const cx = Math.round((e.clientX - r.left) / r.width * OUT), cy = Math.round((e.clientY - r.top) / r.height * OUT);
+  let sr = 0, sg = 0, sb = 0, n = 0, clip = 0;
+  for (let y = cy - 7; y <= cy + 7; y++) for (let x = cx - 7; x <= cx + 7; x++) {
+    if (x < 0 || y < 0 || x >= OUT || y >= OUT) continue;
+    const i = (y * OUT + x) * 4, R = src.data[i], Gg = src.data[i + 1], B = src.data[i + 2];
+    if (Math.max(R, Gg, B) >= 252) clip++;
+    sr += R; sg += Gg; sb += B; n++;
+  }
+  if (!n) return;
+  sr /= n; sg /= n; sb /= n;
+  const y = sr * 0.299 + sg * 0.587 + sb * 0.114;
+  if (y < 35) { toast('จุดนี้มืดเกินไป ลองแตะส่วนที่สว่างกว่านี้'); return; }
+  if (clip > n / 2) { toast('จุดนี้สว่างจนขาวโพลน ลองแตะจุดที่ไม่สะท้อนแสง'); return; }
+  let g = [y / sr, y / sg, y / sb].map(v => clamp(v, 0.6, 1.8));
+  const k = g[0] * 0.299 + g[1] * 0.587 + g[2] * 0.114;
+  S(photos[cur]).pick = g.map(v => v / k);
+  setPick(false); setSplit(0.5); commit();
+  toast(photos[cur].own ? 'ตั้งจุดขาวให้รูปนี้แล้ว' : 'ตั้งจุดขาวแล้ว – ใช้กับทุกรูป');
+}
+
+/* ลบ / เริ่มชุดใหม่ */
+$('del').onclick = () => {
+  const p = photos[cur]; if (!p) return;
+  if (!confirm('ลบรูปที่ ' + (cur + 1) + ' ?')) return;
+  photos.splice(cur, 1); URL.revokeObjectURL(p.url); unpersist(p.id);
+  if (!photos.length) { $('back').onclick(); return; }
+  select(Math.min(cur, photos.length - 1));
+};
+$('clearAll').onclick = () => {
+  if (!confirm('ล้างรูปทั้งหมด ' + photos.length + ' รูปออกจากแอป เพื่อเริ่มชุดใหม่?\n(รูปที่บันทึกลงเครื่องหรือแชร์ไปแล้วไม่หาย)')) return;
+  photos.forEach(p => URL.revokeObjectURL(p.url));
+  photos = []; idb('readwrite', s => s.clear());
+  $('back').onclick();
+};
+
+/* =================== บันทึก / แชร์ =================== */
+function busy(txt) { $('busy').hidden = !txt; if (txt) $('busyTxt').textContent = txt; }
+const pad = n => String(n).padStart(2, '0');
+function fname(p, i) {
+  const d = new Date(Math.floor(p.id / 100));
+  return 'KengAmp_' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '_' + pad(d.getHours()) + pad(d.getMinutes()) + '_' + pad(i + 1) + '.jpg';
+}
+async function buildFiles() {
+  const files = [], c = mkCanvas(OUT), x = c.getContext('2d', { willReadFrequently: true });
+  for (let i = 0; i < photos.length; i++) {
+    const p = photos[i], key = JSON.stringify(S(p)), name = fname(p, i);
+    if (!(p.out && p.out.key === key)) {
+      busy('กำลังเตรียมรูป ' + (i + 1) + '/' + photos.length + '…');
+      const bmp = await decode(p.blob);
+      x.drawImage(bmp, 0, 0, OUT, OUT); if (bmp.close) bmp.close();
+      x.putImageData(process(x.getImageData(0, 0, OUT, OUT), p.auto, S(p)), 0, 0);
+      const blob = await toBlob(c, 0.9);
+      p.out = { key, blob };
+    }
+    files.push(new File([p.out.blob], name, { type: 'image/jpeg' }));
+  }
+  return files;
+}
+async function download(files) {
+  for (const f of files) {
+    const a = document.createElement('a'), u = URL.createObjectURL(f);
+    a.href = u; a.download = f.name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(u), 15000);
+    await sleep(400);
+  }
+  toast('บันทึก ' + files.length + ' รูปแล้ว (ดูในโฟลเดอร์ดาวน์โหลด)', 3500);
+}
+$('save').onclick = async () => {
+  if (!photos.length) return;
+  let files; try { files = await buildFiles(); } finally { busy(null); }
+  download(files);
+};
+let readyFiles = null;
+async function tryShare(files) {
+  try { await navigator.share({ files }); }
+  catch (e) {
+    if (e.name === 'AbortError') return;
+    if (e.name === 'NotAllowedError') {       // เตรียมรูปนานจนเบราว์เซอร์ไม่ยอมเปิดหน้าแชร์ – ให้แตะอีกครั้ง
+      readyFiles = files; $('readyBtn').textContent = '📤 แตะเพื่อแชร์ (' + files.length + ' รูป)'; $('ready').hidden = false; return;
+    }
+    toast('แชร์ไม่สำเร็จ: ' + e.message);
+  }
+}
+$('share').onclick = async () => {
+  if (!photos.length) return;
+  let files; try { files = await buildFiles(); } finally { busy(null); }
+  if (!(navigator.canShare && navigator.canShare({ files }))) { toast('เครื่องนี้แชร์ไฟล์ไม่ได้ – บันทึกลงเครื่องแทน'); download(files); return; }
+  tryShare(files);
+};
+$('readyBtn').onclick = () => { $('ready').hidden = true; tryShare(readyFiles); };
+$('readyNo').onclick = () => { $('ready').hidden = true; };
+
+/* =================== เริ่ม =================== */
+(async () => {
+  const recs = await idb('readonly', s => s.getAll());
+  if (recs && recs.length) {
+    recs.sort((a, b) => a.id - b.id);
+    photos = recs.filter(r => r.blob).map(r => ({ id: r.id, blob: r.blob, url: URL.createObjectURL(r.blob), auto: r.auto, own: r.own || null }));
+    if (photos.length) toast('มีรูปค้างจากครั้งก่อน ' + photos.length + ' รูป', 3500);
+  }
+  refreshCam();
+})();
+startCam();
+</script>
+</body>
+</html>
