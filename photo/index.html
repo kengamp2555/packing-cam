@@ -201,6 +201,11 @@
         <div class="ends"><span>มืดลง</span><span>สว่างขึ้น</span></div>
       </div>
       <div class="sl">
+        <div class="top"><span>◐ คอนทราสต์</span><b id="vCon">0</b></div>
+        <input id="con" type="range" min="-100" max="100" step="1">
+        <div class="ends"><span>นุ่มนวล</span><span>เข้มชัด</span></div>
+      </div>
+      <div class="sl">
         <div class="top"><span>⚪ สมดุลสีขาว</span><b id="vTemp">0</b></div>
         <input id="temp" type="range" min="-100" max="100" step="1">
         <div class="ends"><span>เย็น (ฟ้า)</span><span>อุ่น (เหลือง)</span></div>
@@ -250,7 +255,7 @@ const LS = 'kgphoto.';
 const lsGet = (k, d) => { try { const v = localStorage.getItem(LS + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(LS + k, JSON.stringify(v)); } catch (e) {} };
 let OUT = [1200, 1600].includes(lsGet('size', 1200)) ? lsGet('size', 1200) : 1200;   // ขนาดรูป (เลือกได้ 1200 / 1600)
-const DEF = { auto: true, bright: 0, temp: 0, sat: 35, sharp: 40, nr: 50, pick: null, bg: 'keep', bgTol: 30 };
+const DEF = { auto: true, bright: 0, con: 0, temp: 0, sat: 35, sharp: 40, nr: 50, pick: null, bg: 'keep', bgTol: 30 };
 let G = Object.assign({}, DEF, lsGet('g', {}));
 
 let toastT;
@@ -422,9 +427,15 @@ function luts(a, s) {
   g[0] *= 1 + k; g[2] *= 1 - k;
   gam *= Math.pow(2, -s.bright / 75);
   const span = Math.max(1, hi - lo), em = a.ev ? evMul(a.ev) : 1;
+  const ck = (s.con || 0) / 100 * 0.8, TAU = 2 * Math.PI;      // คอนทราสต์แบบโค้งตัว S: ขาวยังขาว ดำยังดำ ไม่โพลน/จม
   return g.map(gc => {
     const L = new Uint8ClampedArray(256);
-    for (let x = 0; x < 256; x++) { let v = (x * gc - lo) / span; v = v < 0 ? 0 : v > 1 ? 1 : v; L[x] = Math.round(255 * em * Math.pow(v, gam)); }
+    for (let x = 0; x < 256; x++) {
+      let v = (x * gc - lo) / span; v = v < 0 ? 0 : v > 1 ? 1 : v;
+      v = Math.pow(v, gam);
+      if (ck) v -= ck * Math.sin(TAU * v) / TAU;
+      L[x] = Math.round(255 * em * v);
+    }
     return L;
   });
 }
@@ -1043,6 +1054,7 @@ function syncUI() {
   const s = S(p);
   $('auto').checked = s.auto;
   $('bright').value = s.bright; $('vBright').textContent = (s.bright > 0 ? '+' : '') + s.bright;
+  const cn = s.con || 0; $('con').value = cn; $('vCon').textContent = (cn > 0 ? '+' : '') + cn;
   $('temp').value = s.temp; $('vTemp').textContent = (s.temp > 0 ? '+' : '') + s.temp;
   $('sharp').value = s.sharp; $('vSharp').textContent = s.sharp;
   $('nr').value = nrOf(s); $('vNr').textContent = nrOf(s);
@@ -1070,7 +1082,7 @@ function commit(fast) {
   else lsSet('g', G);
   syncUI(); render(fast);
 }
-['bright', 'temp', 'sat', 'sharp', 'nr'].forEach(k => {
+['bright', 'con', 'temp', 'sat', 'sharp', 'nr'].forEach(k => {
   $(k).addEventListener('input', e => { S(photos[cur])[k] = +e.target.value; commit(true); });
   $(k).addEventListener('change', () => render(false));
 });
