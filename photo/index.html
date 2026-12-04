@@ -858,11 +858,43 @@ function cutoutSquare(img) {
     if (a > 16) { if (xx < x0) x0 = xx; if (xx > x1) x1 = xx; if (y < y0) y0 = y; if (y > y1) y1 = y; }
   }
   if (clear < cw * ch * 0.01 || x1 < 0) return null;       // ไม่มีพื้นโปร่งใส = รูปธรรมดา
-  const bw = x1 - x0 + 1, bh = y1 - y0 + 1, side = Math.max(bw, bh) / 0.84;
+  const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+  // ด้านที่ถูกตัดตามขอบรูปเดิม (สินค้ายาวเลยกรอบ เช่น แถบเทป) = มีส่วนทึบเรียงเป็นเส้นตรงยาวบนขอบ
+  const longestRun = (fixed, horiz, len) => {          // ส่วนทึบเต็มที่ต่อกันยาวที่สุดบนขอบ (ขาอุปกรณ์เส้นเล็กๆ ไม่นับ)
+    let best = 0, run = 0;
+    for (let k = 0; k < len; k++) {
+      const xx = horiz ? x0 + k : fixed, yy = horiz ? fixed : y0 + k;
+      if (d[(yy * cw + xx) * 4 + 3] >= 250) { if (++run > best) best = run; } else run = 0;   // ขอบที่ iPhone ตัดเองจะนุ่ม (โปร่งบางส่วน) ขอบกรอบรูปจะทึบเต็ม
+    }
+    return best;
+  };
+  const isCut = (fixed, horiz, len) => longestRun(fixed, horiz, len) > Math.max(24, len * 0.12);
+  const cutL = isCut(x0, false, bh), cutR = isCut(x1, false, bh), cutT = isCut(y0, true, bw), cutB = isCut(y1, true, bw);
+  const M = 0.08;                                    // ขอบว่างด้านที่ไม่ได้ถูกตัด
+  const axes = [[bw, cutL, cutR], [bh, cutT, cutB]];
+  let sMax = Infinity, sNeed = 0;
+  for (const [len, lo, hi] of axes) {
+    if (!lo && !hi) sMax = Math.min(sMax, OUT * (1 - 2 * M) / len);   // ไม่ถูกตัด: ต้องอยู่ในกรอบทั้งหมด
+    else if (lo && hi) sNeed = Math.max(sNeed, OUT / len);            // ถูกตัดสองด้าน: ต้องเต็มกรอบ
+    else sNeed = Math.max(sNeed, OUT * (1 - M) / len);                // ถูกตัดด้านเดียว: ชิดขอบด้านนั้น
+  }
+  let sc = sNeed ? Math.min(sMax, sNeed) : sMax;
+  if (sNeed > sMax) {                                 // ชิดขอบด้านที่ถูกตัดก่อน ยอมลดขอบว่างด้านอื่นลงได้จนเหลือ 0
+    let s0 = Infinity;
+    for (const [len, lo, hi] of axes) if (!lo && !hi) s0 = Math.min(s0, OUT / len);
+    sc = Math.min(sNeed, s0);
+  }
+  if (!isFinite(sc)) sc = Math.max(OUT / bw, OUT / bh);
+  const place = (len, lo, hi) => {
+    const L = len * sc;
+    if (lo && hi) return (OUT - L) / 2;
+    if (lo) return L >= OUT * (1 - M) ? OUT * (1 - M) - L : 0;      // ชิดซ้าย/บน (ล้นได้ทางด้านที่ถูกตัด)
+    if (hi) return L >= OUT * (1 - M) ? OUT * M : OUT - L;
+    return (OUT - L) / 2;
+  };
   const out = mkCanvas(OUT), ox = out.getContext('2d');
   ox.imageSmoothingQuality = 'high';
-  const sc = OUT / side;
-  ox.drawImage(c, x0, y0, bw, bh, (OUT - bw * sc) / 2, (OUT - bh * sc) / 2, bw * sc, bh * sc);
+  ox.drawImage(c, x0, y0, bw, bh, place(bw, cutL, cutR), place(bh, cutT, cutB), bw * sc, bh * sc);
   return out;
 }
 async function importFiles(list) {
