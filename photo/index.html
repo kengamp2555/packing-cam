@@ -56,13 +56,13 @@
   #torch{justify-self:start;font-size:22px;width:54px;height:54px;border-radius:50%;padding:0}
   #torch.on{background:var(--acc);border-color:var(--acc)}
   #toEdit{justify-self:end;padding:12px 14px}
-  #altRow{display:flex;gap:8px;justify-content:center;padding:0 16px 12px}
+  #altRow{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;padding:0 16px 12px}
   #altRow button{font-size:13px;padding:8px 10px;color:var(--mut)}
 
   /* ===== ปรับรูป ===== */
   #stage{position:relative;width:min(100vw,56dvh);aspect-ratio:1;margin:0 auto;background:#000;touch-action:none;overflow:hidden}
   #stage canvas{position:absolute;inset:0;width:100%;height:100%}
-  #cAfter{background:repeating-conic-gradient(#bbb 0 25%,#fff 0 50%) 0 0/20px 20px}
+  #stage canvas{background:repeating-conic-gradient(#bbb 0 25%,#fff 0 50%) 0 0/20px 20px}
   #stage.pick{cursor:crosshair;outline:3px dashed var(--acc);outline-offset:-3px}
   #handle{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:#fff;box-shadow:0 0 4px rgba(0,0,0,.6);pointer-events:none}
   #handle::after{content:"⟷";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:#fff;color:#111;border-radius:999px;padding:2px 7px;font-size:13px;font-weight:700}
@@ -133,6 +133,7 @@
   <div id="altRow">
     <button id="fileCam">📸 ใช้แอปกล้อง</button>
     <button id="fileLib">🖼️ เลือกจากคลังรูป</button>
+    <button id="pasteBtn">📋 วางรูป</button>
   </div>
   <input id="fCam" type="file" accept="image/*" capture="environment" hidden>
   <input id="fLib" type="file" accept="image/*" multiple hidden>
@@ -289,6 +290,7 @@ function mkCanvas(w, h) { const c = document.createElement('canvas'); c.width = 
 /* วาดรูปพร้อมหมุน (90° ทีละขั้น + เอียงละเอียด) – ขยายเล็กน้อยให้เต็มกรอบ ไม่มีมุมว่าง */
 function drawOriented(x, img, W, p) {
   const rot = (p && p.rot) || 0, tilt = (p && p.tilt) || 0, t = Math.abs(tilt) * Math.PI / 180;
+  x.clearRect(0, 0, W, W);
   x.save();
   x.imageSmoothingQuality = 'high';
   x.translate(W / 2, W / 2);
@@ -315,11 +317,12 @@ function cropSquare(source, sx, sy, side) {
   return c;
 }
 
-async function addPhoto(canvas, ev) {
+async function addPhoto(canvas, ev, cut) {
   const data = canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, canvas.width, canvas.height).data;
-  const auto = analyze(data);
+  const auto = analyze(data, cut);
   if (ev) auto.ev = ev;                              // แสงกล้องแบบปรับจากภาพ ใส่ทีหลังการปรับอัตโนมัติ
-  const blob = await toBlob(canvas, 0.95);
+  if (cut) auto.cut = true;                          // รูปที่ตัดพื้นมาแล้ว (เช่น ยกวัตถุจากแอปรูปภาพ iPhone)
+  const blob = cut ? await toBlob(canvas, 1, 'image/png') : await toBlob(canvas, 0.95);
   const p = { id: Date.now() * 100 + (idSeq++ % 100), blob, url: URL.createObjectURL(blob), auto, own: null };
   photos.push(p);
   persist(p);
@@ -328,12 +331,13 @@ async function addPhoto(canvas, ev) {
 }
 
 /* ---------- วิเคราะห์ภาพเพื่อปรับอัตโนมัติ ---------- */
-function analyze(d) {
+function analyze(d, cut) {
   const n = d.length / 4, step = Math.max(1, Math.floor(n / 40000));
   const hY = new Uint32Array(256);
   let cnt = 0, gr = 0, gg = 0, gb = 0, gn = 0;
   for (let k = 0; k < n; k += step) {
     const i = k * 4, r = d[i], g = d[i + 1], b = d[i + 2];
+    if (d[i + 3] < 200) continue;                         // ส่วนโปร่งใสของรูปที่ตัดพื้นแล้ว ไม่นับ
     const mx = r > g ? (r > b ? r : b) : (g > b ? g : b), y = (r * 77 + g * 150 + b * 29) >> 8;
     if (mx < 250) { hY[y]++; cnt++; }
     if (y > 25 && y < 235) { gr += r; gg += g; gb += b; gn++; }
@@ -348,6 +352,7 @@ function analyze(d) {
     let pr = 0, pg = 0, pb = 0, pn = 0;
     for (let k = 0; k < n; k += step) {
       const i = k * 4, r = d[i], g = d[i + 1], b = d[i + 2];
+      if (d[i + 3] < 200) continue;
       const mx = r > g ? (r > b ? r : b) : (g > b ? g : b), y = (r * 77 + g * 150 + b * 29) >> 8;
       if (y >= thr && mx < 250) { pr += r; pg += g; pb += b; pn++; }
     }
@@ -356,12 +361,13 @@ function analyze(d) {
       py = (pc[0] * 77 + pc[1] * 150 + pc[2] * 29) / 256;
       const chroma = (Math.max(...pc) - Math.min(...pc)) / Math.max(1, Math.max(...pc));
       wp = py < 90 ? 0.3 : chroma < 0.2 ? 0.95 : chroma < 0.45 ? 0.8 : 0.35;   // พื้นหลังมักเป็นกระดาษขาวใต้ไฟสีเหลือง
+      if (cut) wp = Math.min(wp, 0.5);                  // รูปตัดพื้น: ไม่มีกระดาษขาวให้อ้างอิง
     }
   }
   let gw = [1, 1, 1], wg = 0;
   if (gn > 200) {
     const m = [gr / gn, gg / gn, gb / gn], my = (m[0] * 77 + m[1] * 150 + m[2] * 29) / 256;
-    gw = m.map(v => my / Math.max(1, v)); wg = wp > 0.5 ? 0.05 : 0.25;
+    gw = m.map(v => my / Math.max(1, v)); wg = cut ? 0 : wp > 0.5 ? 0.05 : 0.25;   // รูปตัดพื้น: สีสินค้าทั้งชิ้นไม่ใช่สีเทาเฉลี่ย
   }
   gain = gain.map((_, c) => clamp(1 + wp * (py / Math.max(1, pc[c]) - 1) + wg * (gw[c] - 1), 0.6, 1.7));
   const kn = gain[0] * 0.299 + gain[1] * 0.587 + gain[2] * 0.114;
@@ -371,13 +377,15 @@ function analyze(d) {
   const h2 = new Uint32Array(256); let n2 = 0;
   for (let k = 0; k < n; k += step) {
     const i = k * 4;
+    if (d[i + 3] < 200) continue;
     const y = Math.min(255, (d[i] * gain[0] * 77 + d[i + 1] * gain[1] * 150 + d[i + 2] * gain[2] * 29) >> 8);
     h2[y]++; n2++;
   }
   let lo = Math.min(pct(h2, n2, 0.005), 40), hi = Math.max(pct(h2, n2, 0.995), 150);
+  if (cut) { lo = Math.min(lo, 15); hi = Math.max(hi, 235); }   // รูปตัดพื้น: ไม่ยืดแสงแรง (ขาโลหะสีเงินไม่กลืนกับพื้นขาว)
   if (hi - lo < 80) hi = Math.min(255, lo + 80);
   const med = pct(h2, n2, 0.5), m = clamp((med - lo) / (hi - lo), 0.02, 0.98);
-  const gamma = clamp(Math.log(0.47) / Math.log(m), 0.6, 1.0);
+  const gamma = clamp(Math.log(0.47) / Math.log(m), cut ? 0.8 : 0.6, 1.0);
   return { g: gain, lo, hi, gamma, noise: estimateNoise(d, Math.round(Math.sqrt(n))) };
 }
 
@@ -388,7 +396,7 @@ function estimateNoise(d, w) {
   let n = 0;
   for (let y = 1; y < h - 1; y += 6) for (let x = 1; x < w - 1; x += 6) {
     const i = y * row + x * 4, c = Y(i);
-    if (c < 6 || c > 249) continue;
+    if (c < 6 || c > 249 || d[i + 3] < 255 || d[i - row + 3] < 255 || d[i + row + 3] < 255) continue;
     const v = 4 * c - 2 * (Y(i - 4) + Y(i + 4) + Y(i - row) + Y(i + row)) + Y(i - row - 4) + Y(i - row + 4) + Y(i + row - 4) + Y(i + row + 4);
     hist[Math.min(255, Math.abs(v))]++; n++;
   }
@@ -482,7 +490,12 @@ function process(src, a, s) {
   const pb = pBufs[len] || (pBufs[len] = { t: new Uint8ClampedArray(len), out: new ImageData(w, h) });
   const outImg = pb.out;
   const [LR, LG, LB] = luts(a, s), t = pb.t;
-  for (let i = 0; i < len; i += 4) { t[i] = LR[d[i]]; t[i + 1] = LG[d[i + 1]]; t[i + 2] = LB[d[i + 2]]; t[i + 3] = 255; }
+  if (a.cut) {               // รูปที่ตัดพื้นแล้ว: ส่วนโปร่งใสให้เป็นสีขาว (กันขอบดำตอนลด noise/เพิ่มความคม)
+    for (let i = 0; i < len; i += 4) {
+      if (d[i + 3] === 0) { t[i] = t[i + 1] = t[i + 2] = 255; t[i + 3] = 0; }
+      else { t[i] = LR[d[i]]; t[i + 1] = LG[d[i + 1]]; t[i + 2] = LB[d[i + 2]]; t[i + 3] = d[i + 3]; }
+    }
+  } else for (let i = 0; i < len; i += 4) { t[i] = LR[d[i]]; t[i + 1] = LG[d[i + 1]]; t[i + 2] = LB[d[i + 2]]; t[i + 3] = 255; }
   // ระดับ noise ของรูปนี้ (วัดตอนถ่าย) คูณการยืดแสงของการปรับอัตโนมัติ
   const str = nrOf(s) / 50;
   const sig = (a.noise == null ? 2 : a.noise) * (s.auto ? 255 / Math.max(1, a.hi - a.lo) : 1);
@@ -520,7 +533,13 @@ function process(src, a, s) {
     }
   }
   const bm = bgOf(s);
-  lastBg = bm === 'keep' ? null : removeBg(o, w, h, bm, tolOf(s));
+  if (a.cut) {
+    lastBg = null;
+    if (bm !== 'clear') for (let i = 0; i < len; i += 4) {      // ไม่ใช่โปร่งใส = เติมพื้นขาว
+      const al = o[i + 3] / 255;
+      if (al < 1) { o[i] = o[i] * al + 255 * (1 - al); o[i + 1] = o[i + 1] * al + 255 * (1 - al); o[i + 2] = o[i + 2] * al + 255 * (1 - al); o[i + 3] = 255; }
+    }
+  } else lastBg = bm === 'keep' ? null : removeBg(o, w, h, bm, tolOf(s));
   return outImg;
 }
 
@@ -826,22 +845,63 @@ $('shot').onclick = async () => {
 /* ถ่ายด้วยแอปกล้อง / เลือกจากคลังรูป (ครอปตรงกลางเป็นจัตุรัส) */
 $('fileCam').onclick = () => $('fCam').click();
 $('fileLib').onclick = () => $('fLib').click();
+/* รูปที่มีพื้นโปร่งใส: หาขอบเขตสินค้า แล้ววางกลางกรอบจัตุรัส (สินค้ากว้าง ~84% ของกรอบ) */
+function cutoutSquare(img) {
+  const w = img.naturalWidth, h = img.naturalHeight, k = Math.min(1, 2000 / Math.max(w, h));
+  const cw = Math.round(w * k), ch = Math.round(h * k), c = mkCanvas(cw, ch), x = c.getContext('2d', { willReadFrequently: true });
+  x.drawImage(img, 0, 0, cw, ch);
+  const d = x.getImageData(0, 0, cw, ch).data;
+  let x0 = cw, y0 = ch, x1 = -1, y1 = -1, clear = 0;
+  for (let y = 0; y < ch; y++) for (let xx = 0; xx < cw; xx++) {
+    const a = d[(y * cw + xx) * 4 + 3];
+    if (a < 250) clear++;
+    if (a > 16) { if (xx < x0) x0 = xx; if (xx > x1) x1 = xx; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  }
+  if (clear < cw * ch * 0.01 || x1 < 0) return null;       // ไม่มีพื้นโปร่งใส = รูปธรรมดา
+  const bw = x1 - x0 + 1, bh = y1 - y0 + 1, side = Math.max(bw, bh) / 0.84;
+  const out = mkCanvas(OUT), ox = out.getContext('2d');
+  ox.imageSmoothingQuality = 'high';
+  const sc = OUT / side;
+  ox.drawImage(c, x0, y0, bw, bh, (OUT - bw * sc) / 2, (OUT - bh * sc) / 2, bw * sc, bh * sc);
+  return out;
+}
 async function importFiles(list) {
   const files = [...list]; if (!files.length) return;
   busy('กำลังนำเข้ารูป…');
+  let cuts = 0;
   try {
     for (let i = 0; i < files.length; i++) {
       busy('กำลังนำเข้ารูป ' + (i + 1) + '/' + files.length + '…');
       const u = URL.createObjectURL(files[i]);
       try {
         const img = await loadImg(u), w = img.naturalWidth, h = img.naturalHeight, s = Math.min(w, h);
-        await addPhoto(cropSquare(img, (w - s) / 2, (h - s) / 2, s));
-      } catch (e) { toast('เปิดไฟล์ ' + files[i].name + ' ไม่ได้'); }
+        const cut = /png|webp|gif/i.test(files[i].type || 'png') ? cutoutSquare(img) : null;
+        if (cut) { cuts++; await addPhoto(cut, 0, true); }
+        else await addPhoto(cropSquare(img, (w - s) / 2, (h - s) / 2, s));
+      } catch (e) { toast('เปิดไฟล์ ' + (files[i].name || 'รูป') + ' ไม่ได้'); }
       finally { URL.revokeObjectURL(u); }
     }
   } finally { busy(null); }
+  if (cuts) toast('นำเข้ารูปที่ตัดพื้นแล้ว ' + cuts + ' รูป – จะใส่พื้นขาวให้ (เลือก “โปร่งใส” ได้ในหน้าปรับรูป)', 4000);
   const s = $('camStrip'); s.scrollLeft = s.scrollWidth;
 }
+/* วางรูปจากคลิปบอร์ด (iPhone: กดค้างที่สินค้าในแอปรูปภาพ → คัดลอก → กลับมากดปุ่มนี้) */
+$('pasteBtn').onclick = async () => {
+  try {
+    if (!navigator.clipboard || !navigator.clipboard.read) throw new Error('no');
+    const items = await navigator.clipboard.read(), blobs = [];
+    for (const it of items) {
+      const t = it.types.find(x => x.startsWith('image/'));
+      if (t) blobs.push(new File([await it.getType(t)], 'วางรูป.' + t.split('/')[1], { type: t }));
+    }
+    if (!blobs.length) { toast('ในคลิปบอร์ดไม่มีรูป – กดค้างที่สินค้าในแอปรูปภาพ แล้วเลือก “คัดลอก” ก่อน', 4000); return; }
+    importFiles(blobs);
+  } catch (e) { toast('วางรูปไม่ได้ – ใช้ “เลือกจากคลังรูป” แทน', 3500); }
+};
+document.addEventListener('paste', e => {
+  const fs = [...(e.clipboardData ? e.clipboardData.files : [])].filter(f => f.type.startsWith('image/'));
+  if (fs.length && !$('cam').hidden) { e.preventDefault(); importFiles(fs); }
+});
 $('fCam').onchange = e => { importFiles(e.target.files); e.target.value = ''; };
 $('fLib').onchange = e => { importFiles(e.target.files); e.target.value = ''; };
 
@@ -951,8 +1011,10 @@ function syncUI() {
   $('pickClear').hidden = !s.pick;
   $('tilt').value = p.tilt || 0; $('vTilt').textContent = (p.tilt || 0) + '°';
   const bm = bgOf(s);
-  document.querySelectorAll('#bgSeg button').forEach(b => b.classList.toggle('on', b.dataset.bg === bm));
-  $('bgTolBox').hidden = bm === 'keep';
+  const bmShow = p.auto.cut && bm === 'keep' ? 'white' : bm;
+  document.querySelectorAll('#bgSeg button').forEach(b => b.classList.toggle('on', b.dataset.bg === bmShow));
+  $('bgTolBox').hidden = bm === 'keep' || !!p.auto.cut;
+  $('bgSeg').querySelector('[data-bg="keep"]').hidden = !!p.auto.cut;
   $('bgTol').value = tolOf(s); $('vBgTol').textContent = tolOf(s);
   $('pickBtn').textContent = s.pick ? '👆 ตั้งจุดขาวใหม่' : '👆 แตะจุดสีขาวในรูป';
   document.querySelectorAll('#scopeSeg button').forEach(b => b.classList.toggle('on', b.dataset.s === (p.own ? 'own' : 'all')));
@@ -993,6 +1055,7 @@ $('bgTol').addEventListener('input', e => { S(photos[cur]).bgTol = +e.target.val
 $('bgTol').addEventListener('change', () => render(false));
 function showBgNote() {
   const s = S(photos[cur] || {}), el = $('bgNote');
+  if (photos[cur] && photos[cur].auto.cut) { el.textContent = '✂️ รูปนี้ตัดพื้นมาแล้ว – เลือก “พื้นขาว” หรือ “โปร่งใส (PNG)”'; el.style.color = ''; return; }
   if (!photos[cur] || bgOf(s) === 'keep' || !lastBg) { el.textContent = 'ได้ผลดีเมื่อถ่ายบนพื้นเรียบสีเดียว เช่น กระดาษขาว'; el.style.color = ''; return; }
   const f = lastBg.fg;
   if (f < 0.01) { el.textContent = '⚠️ ลบจนแทบไม่เหลือสินค้า – ลดความไวลง'; el.style.color = 'var(--acc)'; }
