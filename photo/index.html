@@ -34,6 +34,10 @@
   #zoomTag{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);background:rgba(0,0,0,.55);padding:3px 10px;border-radius:999px;font-weight:700;font-size:13px}
   #zoomRow{display:flex;align-items:center;gap:8px;padding:10px 16px 0;width:min(100vw,60dvh);margin:0 auto}
   #zoomRow input{flex:1}
+  #expRow{display:flex;align-items:center;gap:8px;padding:6px 16px 0;width:min(100vw,60dvh);margin:0 auto;font-size:14px;white-space:nowrap}
+  #expRow[hidden],#zoomRow[hidden]{display:none}
+  #expRow input{flex:1;min-width:0}
+  #expVal{color:var(--acc);min-width:34px;text-align:right;font-variant-numeric:tabular-nums}
   .zq{padding:5px 9px;font-size:13px;border-radius:999px}
   .strip{display:flex;gap:6px;overflow-x:auto;padding:10px 12px;min-height:76px;scrollbar-width:none}
   .strip::-webkit-scrollbar{display:none}
@@ -105,6 +109,9 @@
   <div id="zoomRow" hidden>
     <span>🔍</span><input id="zoom" type="range" min="1" max="4" step="0.1" value="1">
     <button class="zq" data-z="1">1x</button><button class="zq" data-z="2">2x</button><button class="zq" data-z="3">3x</button>
+  </div>
+  <div id="expRow" hidden>
+    <span>☀️ แสงกล้อง</span><input id="exp" type="range"><b id="expVal">0</b><button class="zq" id="expReset">รีเซ็ต</button>
   </div>
   <div id="camStrip" class="strip"></div>
   <div id="camBar">
@@ -475,9 +482,19 @@ async function tuneTrack() {
   }
   $('zoomRow').hidden = false;
   document.querySelectorAll('.zq').forEach(b => b.hidden = +b.dataset.z > +z.max || +b.dataset.z < +z.min);
-  setZoom(hwZoom ? Math.max(hwZoom.min, lsGet('zoom', hwZoom.min)) : 1);
+  setZoom(hwZoom ? Math.max(hwZoom.min, lsGet('zoom', hwZoom.min)) : lsGet('dzoom', 1));
+  // ความสว่างภาพจากกล้อง (ค่าชดเชยแสง) – ส่วนใหญ่ใช้ได้บน Android
+  const ex = $('exp'), ec = c.exposureCompensation;
+  if (ec && ec.max > ec.min) {
+    ex.min = ec.min; ex.max = ec.max; ex.step = ec.step || 0.1;
+    $('expRow').hidden = false;
+    setExposure(lsGet('exp', 0));
+  } else {
+    $('expRow').hidden = true;
+  }
   $('torch').hidden = false; $('torch').style.visibility = c.torch ? '' : 'hidden';
-  $('torch').classList.remove('on');
+  $('torch').classList.remove('on'); torchOn = false;
+  if (c.torch && lsGet('torch', false)) setTorch(true);   // เปิดไฟฉายตามที่ใช้ครั้งล่าสุด
 }
 let zoomApplyQ = false;
 function setZoom(v) {
@@ -495,8 +512,27 @@ function setZoom(v) {
     }
   } else {
     video.style.transform = zoomV > 1 ? 'scale(' + zoomV + ')' : '';
+    lsSet('dzoom', zoomV);
   }
 }
+
+/* แสงกล้อง (exposure compensation) – จำค่าล่าสุด */
+let expQ = false;
+function setExposure(v) {
+  const ex = $('exp');
+  const val = clamp(+v, +ex.min, +ex.max);
+  ex.value = val; $('expVal').textContent = (val > 0 ? '+' : '') + val.toFixed(1);
+  lsSet('exp', val);
+  if (expQ) return; expQ = true;
+  requestAnimationFrame(async () => {
+    expQ = false;
+    if (!track) return;
+    try { await track.applyConstraints({ advanced: [{ exposureMode: 'continuous', exposureCompensation: +$('exp').value }] }); }
+    catch (e) { try { await track.applyConstraints({ advanced: [{ exposureCompensation: +$('exp').value }] }); } catch (e2) {} }
+  });
+}
+$('exp').oninput = e => setExposure(e.target.value);
+$('expReset').onclick = () => setExposure(0);
 $('zoom').oninput = e => setZoom(e.target.value);
 document.querySelectorAll('.zq').forEach(b => b.onclick = () => setZoom(b.dataset.z));
 
@@ -512,13 +548,17 @@ $('vf').addEventListener('pointermove', e => {
 ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => $('vf').addEventListener(t, e => { pts.delete(e.pointerId); if (pts.size < 2) pinch0 = null; }));
 
 /* ไฟฉาย */
-async function setTorch(on) {
+async function setTorch(on, remember) {
+  if (remember) lsSet('torch', on);
   if (!track) return;
   try { await track.applyConstraints({ advanced: [{ torch: on }] }); torchOn = on; }
   catch (e) { torchOn = false; if (on) toast('เปิดไฟฉายไม่สำเร็จ'); }
   $('torch').classList.toggle('on', torchOn);
 }
-$('torch').onclick = () => setTorch(!torchOn);
+function restoreTorch() {
+  if (caps().torch && lsGet('torch', false)) setTimeout(() => setTorch(true), 300);
+}
+$('torch').onclick = () => setTorch(!torchOn, true);
 
 /* ถ่าย */
 $('shot').onclick = async () => {
@@ -561,7 +601,7 @@ async function keepAwake() {
 }
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
-  if (!$('cam').hidden) { keepAwake(); if (!track || track.readyState === 'ended') startCam(); }
+  if (!$('cam').hidden) { keepAwake(); if (!track || track.readyState === 'ended') startCam(); else restoreTorch(); }
 });
 
 /* แถบรูปย่อ */
@@ -599,7 +639,7 @@ $('back').onclick = () => {
   setPick(false);
   $('edit').hidden = true; $('cam').hidden = false;
   refreshCam();
-  if (track && track.readyState === 'live') track.enabled = true; else startCam();
+  if (track && track.readyState === 'live') { track.enabled = true; restoreTorch(); } else startCam();
   keepAwake();
 };
 
