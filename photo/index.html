@@ -111,7 +111,7 @@
     <button class="zq" data-z="1">1x</button><button class="zq" data-z="2">2x</button><button class="zq" data-z="3">3x</button>
   </div>
   <div id="expRow" hidden>
-    <span>☀️ แสงกล้อง</span><input id="exp" type="range"><b id="expVal">0</b><button class="zq" id="expReset">รีเซ็ต</button>
+    <span>☀️ แสง <small id="expMode" style="color:var(--mut)"></small></span><input id="exp" type="range"><b id="expVal">0</b><button class="zq" id="expReset">รีเซ็ต</button>
   </div>
   <div id="expTip" class="small" hidden style="text-align:center;padding:4px 16px 0">iPhone หรี่ไฟฉายไม่ได้ – ถ้าแสงจ้า/สะท้อน ลองถอยห่างแล้วซูม 2x หรือเอากระดาษทิชชู่บังไฟฉาย</div>
   <div id="camStrip" class="strip"></div>
@@ -491,6 +491,7 @@ async function tuneTrack() {
   if (expHw) { ex.min = ec.min; ex.max = ec.max; ex.step = ec.step || 0.1; }
   else { ex.min = -2; ex.max = 1; ex.step = 0.1; }      // iPhone: ปรับจากภาพแทน (กล้องไม่ให้ปรับ)
   video.style.filter = '';
+  $('expMode').textContent = expHw ? '(กล้อง)' : '(จากภาพ)';
   $('expRow').hidden = false;
   setExposure(lsGet(expHw ? 'exp' : 'expSw', 0));
   $('torch').hidden = false; $('torch').style.visibility = c.torch ? '' : 'hidden';
