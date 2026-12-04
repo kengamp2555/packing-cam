@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Taobao + Momo Cargo → Import Tracker
 // @namespace    import-tracker
-// @version      3.6
+// @version      3.6.1
 // @description  ดึงออเดอร์ Taobao (เลขพัสดุจีน + สินค้า) และสถานะ Momo Cargo ส่งเข้า Import Tracker อัตโนมัติ · อ่านอย่างเดียว ไม่กดยืนยัน/ซื้อ/จ่าย
 // @match        https://buyertrade.taobao.com/trade/itemlist/list_bought_items.htm*
 // @match        https://market.m.taobao.com/app/dinamic/pc-trade-logistics/*
@@ -149,6 +149,16 @@
       lines.push(MOOD[n] || '');
       return lines.filter(Boolean).join('\n');
     };
+    // "แสดงชื่อผู้ใช้ในรีวิว" → เอาติ๊กออก (ไม่โชว์ชื่อบัญชีร้าน)
+    const hideName = m => {
+      const lb = Array.from(m.querySelectorAll('div,span,label')).find(e => !e.children.length && /แสดงชื่อผู้ใช้ในรีวิว/.test(txt(e))); if (!lb) return '';
+      let row = lb; for (let i = 0; i < 4 && row.parentElement && !row.querySelector('input[type=checkbox],[role=checkbox],[class*="checkbox" i]'); i++) row = row.parentElement;
+      const cb = row.querySelector('input[type=checkbox]') || row.querySelector('[role=checkbox]') || row.querySelector('[class*="checkbox" i]'); if (!cb) return 'หาช่องติ๊กไม่เจอ';
+      const on = cb.tagName === 'INPUT' ? cb.checked : cb.getAttribute('aria-checked') === 'true' || /checked|selected|active/i.test(String(cb.className)) || !!cb.querySelector('svg,[class*="tick" i],[class*="check" i]');
+      if (on) cb.click(); return on ? 'เอาติ๊ก "แสดงชื่อ" ออกแล้ว' : '';
+    };
+    // ช่องรีวิวหลัก ("แบ่งปันประสบการณ์…") เท่านั้น · ช่องหัวข้อย่อย (กลิ่นหอม/บรรจุภัณฑ์ ฯลฯ) ไม่แตะ
+    const mainTas = m => { const all = Array.from(m.querySelectorAll('textarea')).filter(t => t.id !== 'spRvN'), mn = all.filter(t => /แบ่งปัน|ประสบการณ์|share/i.test(t.placeholder || '')); return mn.length ? mn : all.slice(-1); };
     let stars = 5;
     function inject(m) {
       if (m.querySelector('#spRv')) return;
@@ -161,11 +171,12 @@
       const first = m.querySelector('textarea'); let anchor = first; for (let i = 0; i < 12 && anchor.parentElement && anchor.parentElement !== m; i++) anchor = anchor.parentElement;
       (anchor.parentElement === m ? anchor : m.firstElementChild).insertAdjacentElement(anchor.parentElement === m ? 'beforebegin' : 'afterend', b);
       const S = id => b.querySelector('#' + id);
+      setTimeout(() => { const h = hideName(m); if (h) S('spRvS').textContent = h; }, 600);
       b.querySelectorAll('[data-n]').forEach(x => x.onclick = () => { stars = +x.dataset.n; b.querySelectorAll('[data-n]').forEach(y => { const on = y === x; y.style.background = on ? '#ee4d2d' : '#fff'; y.style.color = on ? '#fff' : '#ee4d2d'; });
         const k = clickStars(m, stars); S('spRvS').textContent = k ? 'ตั้ง ' + stars + ' ดาว ' + k + ' แถวแล้ว – เช็กดาวด้านล่างอีกที' : 'หาแถวดาวไม่เจอ – กดดาวเองนะครับ'; });
       S('spRvGo').onclick = () => {
         const notes = S('spRvN').value.trim(); if (!notes) { S('spRvM').style.color = '#b42318'; S('spRvM').textContent = 'พิมพ์สั้นๆ ก่อนว่าใช้แล้วเป็นยังไง'; return; }
-        const tas = Array.from(m.querySelectorAll('textarea')).filter(t => t.id !== 'spRvN'); let k = 0;
+        const tas = mainTas(m); let k = 0; hideName(m);
         tas.forEach(ta => { if (ta.value.trim() && !confirm('ช่องรีวิวมีข้อความอยู่แล้ว เขียนทับไหม?\n\n' + ta.value.slice(0, 80))) return; setVal(ta, compose(notes, prodOf(m, ta), stars)); k++; });
         S('spRvM').style.color = '#137333'; S('spRvM').textContent = k ? '✅ ใส่ ' + k + ' ช่องแล้ว – ตรวจ/แก้ข้อความ แนบรูปที่ถ่ายเอง แล้วกด ยืนยัน' : 'ไม่พบช่องรีวิว';
       };
