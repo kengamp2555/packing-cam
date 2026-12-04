@@ -532,7 +532,8 @@ function drawFace(c, style, wide) {
   // การ์ด QR — กันที่ด้านล่างไว้ก่อน (ข้อความรอง + ป้าย LINE + ที่อยู่/เวลา) แล้วให้ QR ใหญ่สุดเท่าที่เหลือ
   const pk = STORE.pickup || {}, foot = [pk.hours ? '🕘 ' + pk.hours : '', pk.phone ? '☎ ' + pk.phone : ''].filter(Boolean).join('   ');
   fitText(x, 'x', W, 4.2 * u, 600); const subL = wrapLines(x, PST.sub, W * 0.86).slice(0, 2);
-  const footN = (foot ? 1 : 0) + (pk.addr && !wide ? 1 : 0);
+  fitText(x, 'x', W, 3.1 * u, 400); const addrL = pk.addr && !wide ? wrapLines(x, pk.addr, W * 0.88).slice(0, 2) : [];   // ที่อยู่ยาว → 2 บรรทัด (ไม่ย่อจนอ่านไม่ออก)
+  const footN = (foot ? 1 : 0) + addrL.length;
   const footH = u * 6 + subL.length * u * 5.6 + (wide ? 0 : u * 11) + footN * u * 4.6 + u * 4, avail = H - y - footH;
   const S = Math.min(W * (wide ? 0.42 : 0.62), avail - u * 9), pad = u * 3.5, cw = S + pad * 2, ch = S + pad * 2;
   const cx = (W - cw) / 2, cy = y + u * 2;
@@ -553,7 +554,7 @@ function drawFace(c, style, wide) {
   // ท้าย: ที่อยู่ / เวลาเปิด / โทร
   x.fillStyle = P.sub; let fy = H - (style === 'dark' ? u * 6 : u * 5.5);
   if (foot) { fitText(x, foot, W * 0.88, 3.3 * u, 400); x.fillText(foot, W / 2, fy); fy -= u * 4.6; }
-  if (pk.addr && !wide) { fitText(x, pk.addr, W * 0.88, 3.1 * u, 400); x.fillText(pk.addr, W / 2, fy); }
+  if (addrL.length) { fitText(x, 'x', W, 3.1 * u, 400); addrL.slice().reverse().forEach(l => { x.fillText(l, W / 2, fy); fy -= u * 4.2; }); }
 }
 function posterCanvas() {
   const s = PSTYLES[PST.style], tent = s.id === 'tent', c = document.createElement('canvas');
