@@ -171,6 +171,11 @@
         <button id="pickClear" hidden>✕ ยกเลิกจุดขาว</button>
       </div>
       <div class="sl">
+        <div class="top"><span>🌫️ ลด noise (เม็ดสี/จุดรบกวน)</span><b id="vNr">0</b></div>
+        <input id="nr" type="range" min="0" max="100" step="1">
+        <div class="ends"><span>ไม่ลด</span><span>ลดมาก</span></div>
+      </div>
+      <div class="sl">
         <div class="top"><span>🔪 ความคมชัด</span><b id="vSharp">0</b></div>
         <input id="sharp" type="range" min="0" max="100" step="1">
         <div class="ends"><span>ไม่เพิ่ม</span><span>คมมาก</span></div>
@@ -201,7 +206,7 @@ const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const LS = 'kgphoto.';
 const lsGet = (k, d) => { try { const v = localStorage.getItem(LS + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(LS + k, JSON.stringify(v)); } catch (e) {} };
-const DEF = { auto: true, bright: 0, temp: 0, sharp: 40, pick: null };
+const DEF = { auto: true, bright: 0, temp: 0, sharp: 40, nr: 50, pick: null };
 let G = Object.assign({}, DEF, lsGet('g', {}));
 
 let toastT;
@@ -325,7 +330,24 @@ function analyze(d) {
   if (hi - lo < 80) hi = Math.min(255, lo + 80);
   const med = pct(h2, n2, 0.5), m = clamp((med - lo) / (hi - lo), 0.02, 0.98);
   const gamma = clamp(Math.log(0.47) / Math.log(m), 0.6, 1.0);
-  return { g: gain, lo, hi, gamma };
+  return { g: gain, lo, hi, gamma, noise: estimateNoise(d, Math.round(Math.sqrt(n))) };
+}
+
+/* วัดระดับ noise (ส่วนเบี่ยงเบนมาตรฐานของความสว่าง) – ใช้มัธยฐานของ Laplacian จึงไม่ถูกขอบวัตถุหลอก */
+function estimateNoise(d, w) {
+  const h = d.length / 4 / w, hist = new Uint32Array(256), row = w * 4;
+  const Y = i => (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8;
+  let n = 0;
+  for (let y = 1; y < h - 1; y += 6) for (let x = 1; x < w - 1; x += 6) {
+    const i = y * row + x * 4, c = Y(i);
+    if (c < 6 || c > 249) continue;
+    const v = 4 * c - 2 * (Y(i - 4) + Y(i + 4) + Y(i - row) + Y(i + row)) + Y(i - row - 4) + Y(i - row + 4) + Y(i + row - 4) + Y(i + row + 4);
+    hist[Math.min(255, Math.abs(v))]++; n++;
+  }
+  if (!n) return 1;
+  let a = 0, med = 0;
+  for (; med < 256; med++) { a += hist[med]; if (a >= n / 2) break; }
+  return Math.max(0.5, med / 4.05);
 }
 
 /* ---------- ประมวลผลภาพ (ตารางค่าสี + เพิ่มความคม) ---------- */
@@ -343,14 +365,81 @@ function luts(a, s) {
     return L;
   });
 }
-let bufA = null, outImg = null;
+const nrOf = s => s.nr == null ? 50 : s.nr;
+/* ลด noise: สี = เบลอเฉพาะสี (Cb/Cr) 5x5 · ความสว่าง = เฉลี่ยเฉพาะจุดข้างเคียงที่ต่างไม่เกินระดับ noise (ไม่เบลอขอบ/ตัวหนังสือ) */
+const nBufs = {};
+function denoise(t, w, h, sig, str) {
+  const n = w * h;
+  const B = nBufs[n] || (nBufs[n] = [new Float32Array(n), new Float32Array(n), new Float32Array(n), new Float32Array(n)]);
+  const [nY, nCb, nCr, nT] = B;
+  for (let p = 0, i = 0; p < n; p++, i += 4) {
+    const y = 0.299 * t[i] + 0.587 * t[i + 1] + 0.114 * t[i + 2];
+    nY[p] = y; nCb[p] = t[i + 2] - y; nCr[p] = t[i] - y;
+  }
+  const kc = Math.min(1, str);
+  const boxBlend = C => {                         // กล่อง 5x5 แบบแยกแนวนอน/แนวตั้ง
+    for (let y = 0; y < h; y++) {
+      const o = y * w; let sum = 0;
+      for (let k = -2; k <= 2; k++) sum += C[o + clamp(k, 0, w - 1)];
+      for (let x = 0; x < w; x++) {
+        nT[o + x] = sum / 5;
+        sum += C[o + Math.min(w - 1, x + 3)] - C[o + Math.max(0, x - 2)];
+      }
+    }
+    for (let x = 0; x < w; x++) {
+      let sum = 0;
+      for (let k = -2; k <= 2; k++) sum += nT[clamp(k, 0, h - 1) * w + x];
+      for (let y = 0; y < h; y++) {
+        const p = y * w + x;
+        C[p] += kc * (sum / 5 - C[p]);
+        sum += nT[Math.min(h - 1, y + 3) * w + x] - nT[Math.max(0, y - 2) * w + x];
+      }
+    }
+  };
+  boxBlend(nCb); boxBlend(nCr);
+  const T = sig * 2.5 * Math.min(str, 1.2);
+  const passes = T < 1 ? 0 : str > 1.2 ? 2 : 1;      // ตั้งค่าสูง (> 60) = กรองความสว่าง 2 รอบ
+  nT.set(nY);
+  for (let pass = 0; pass < passes; pass++) {
+    if (pass) nY.set(nT);
+    const Y = nY;
+    for (let y = 1; y < h - 1; y++) {
+      let p = y * w;
+      for (let x = 1; x < w - 1; x++) {
+        p++;
+        const c = Y[p], lo = c - T, hi = c + T;
+        let sum = c, cnt = 1, v;
+        v = Y[p - 1];     if (v >= lo && v <= hi) { sum += v; cnt++; }
+        v = Y[p + 1];     if (v >= lo && v <= hi) { sum += v; cnt++; }
+        v = Y[p - w];     if (v >= lo && v <= hi) { sum += v; cnt++; }
+        v = Y[p + w];     if (v >= lo && v <= hi) { sum += v; cnt++; }
+        v = Y[p - w - 1]; if (v >= lo && v <= hi) { sum += v; cnt++; }
+        v = Y[p - w + 1]; if (v >= lo && v <= hi) { sum += v; cnt++; }
+        v = Y[p + w - 1]; if (v >= lo && v <= hi) { sum += v; cnt++; }
+        v = Y[p + w + 1]; if (v >= lo && v <= hi) { sum += v; cnt++; }
+        nT[p] = c + kc * (sum / cnt - c);
+      }
+    }
+  }
+  for (let p = 0, i = 0; p < n; p++, i += 4) {
+    const y = nT[p], r = y + nCr[p], b = y + nCb[p];
+    t[i] = r; t[i + 2] = b; t[i + 1] = (y - 0.299 * r - 0.114 * b) / 0.587;
+  }
+}
+
+const pBufs = {};
 function process(src, a, s) {
   const w = src.width, h = src.height, d = src.data, len = d.length;
-  if (!bufA || bufA.length !== len) { bufA = new Uint8ClampedArray(len); outImg = new ImageData(w, h); }
-  const [LR, LG, LB] = luts(a, s), t = bufA;
+  const pb = pBufs[len] || (pBufs[len] = { t: new Uint8ClampedArray(len), out: new ImageData(w, h) });
+  const outImg = pb.out;
+  const [LR, LG, LB] = luts(a, s), t = pb.t;
   for (let i = 0; i < len; i += 4) { t[i] = LR[d[i]]; t[i + 1] = LG[d[i + 1]]; t[i + 2] = LB[d[i + 2]]; t[i + 3] = 255; }
+  // ระดับ noise ของรูปนี้ (วัดตอนถ่าย) คูณการยืดแสงของการปรับอัตโนมัติ
+  const str = nrOf(s) / 50;
+  const sig = (a.noise == null ? 2 : a.noise) * (s.auto ? 255 / Math.max(1, a.hi - a.lo) : 1);
+  if (str > 0) denoise(t, w, h, Math.max(1, sig), str);
   const o = outImg.data; o.set(t);
-  const amt = s.sharp / 100 * 1.5;
+  const amt = s.sharp / 100 * 1.5, thr = 2 + Math.min(10, sig * (str > 0 ? 1.2 : 0.5));   // ไม่เร่งความคมให้เม็ด noise
   if (amt > 0) {
     const row = w * 4;
     for (let y = 1; y < h - 1; y++) {
@@ -360,7 +449,7 @@ function process(src, a, s) {
           const j = i + c, v = t[j];
           const blur = (4 * v + 2 * (t[j - 4] + t[j + 4] + t[j - row] + t[j + row]) + t[j - row - 4] + t[j - row + 4] + t[j + row - 4] + t[j + row + 4]) >> 4;
           const diff = v - blur;
-          if (diff > 2 || diff < -2) o[j] = v + amt * diff;
+          if (diff > thr || diff < -thr) o[j] = v + amt * diff;
         }
       }
     }
@@ -632,6 +721,7 @@ function refreshCam() {
 $('toEdit').onclick = () => openEditor(0);
 
 /* =================== ปรับรูป =================== */
+let srcHalf = null; const halfC = mkCanvas(OUT / 2), halfX = halfC.getContext('2d', { willReadFrequently: true });
 let cur = -1, src = null, selTok = 0, pickMode = false, split = 0.5;
 const cA = $('cAfter').getContext('2d'), cB = $('cBefore').getContext('2d', { willReadFrequently: true });
 const S = p => p.own || G;
@@ -662,17 +752,24 @@ async function select(i) {
   cB.drawImage(bmp, 0, 0, OUT, OUT);
   if (bmp.close) bmp.close();
   src = cB.getImageData(0, 0, OUT, OUT);
+  halfX.drawImage($('cBefore'), 0, 0, OUT / 2, OUT / 2);
+  srcHalf = halfX.getImageData(0, 0, OUT / 2, OUT / 2);
   render();
 }
 
-let rq = false;
-function render() {
+/* ระหว่างลากแถบ: แสดงตัวอย่างครึ่งความละเอียด (เร็ว) – ปล่อยนิ้วแล้วคำนวณเต็ม */
+let rq = false, rqFast = true;
+function render(fast) {
+  rqFast = rq ? rqFast && !!fast : !!fast;
   if (rq) return; rq = true;
   requestAnimationFrame(() => {
     rq = false;
     if (!src || cur < 0) return;
     const p = photos[cur];
-    cA.putImageData(process(src, p.auto, S(p)), 0, 0);
+    if (rqFast && srcHalf) {
+      halfX.putImageData(process(srcHalf, p.auto, S(p)), 0, 0);
+      cA.drawImage(halfC, 0, 0, OUT, OUT);
+    } else cA.putImageData(process(src, p.auto, S(p)), 0, 0);
   });
 }
 
@@ -683,6 +780,7 @@ function syncUI() {
   $('bright').value = s.bright; $('vBright').textContent = (s.bright > 0 ? '+' : '') + s.bright;
   $('temp').value = s.temp; $('vTemp').textContent = (s.temp > 0 ? '+' : '') + s.temp;
   $('sharp').value = s.sharp; $('vSharp').textContent = s.sharp;
+  $('nr').value = nrOf(s); $('vNr').textContent = nrOf(s);
   $('pickClear').hidden = !s.pick;
   $('pickBtn').textContent = s.pick ? '👆 ตั้งจุดขาวใหม่' : '👆 แตะจุดสีขาวในรูป';
   document.querySelectorAll('#scopeSeg button').forEach(b => b.classList.toggle('on', b.dataset.s === (p.own ? 'own' : 'all')));
@@ -693,13 +791,16 @@ function syncUI() {
 }
 
 let saveT;
-function commit() {
+function commit(fast) {
   const p = photos[cur];
   if (p.own) { clearTimeout(saveT); saveT = setTimeout(() => persist(p), 400); }
   else lsSet('g', G);
-  syncUI(); render();
+  syncUI(); render(fast);
 }
-['bright', 'temp', 'sharp'].forEach(k => $(k).addEventListener('input', e => { S(photos[cur])[k] = +e.target.value; commit(); }));
+['bright', 'temp', 'sharp', 'nr'].forEach(k => {
+  $(k).addEventListener('input', e => { S(photos[cur])[k] = +e.target.value; commit(true); });
+  $(k).addEventListener('change', () => render(false));
+});
 $('auto').onchange = e => { S(photos[cur]).auto = e.target.checked; commit(); };
 $('reset').onclick = () => { Object.assign(S(photos[cur]), DEF, { pick: null }); commit(); };
 document.querySelectorAll('#scopeSeg button').forEach(b => b.onclick = () => {
