@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Shopee → Packing Cam: ส่งออกคืนสินค้า + รายรับอัตโนมัติ (+ LnwShop)
 // @namespace    packing-cam
-// @version      3.52
+// @version      3.53
 // @description  คืนสินค้า: รับคำขอจากแอป → Export 30 วัน → ส่งเข้า Drive · รายรับ: เปิดหน้า 'รายรับของฉัน' → ดึงไฟล์โอนแล้ว → นำเข้า FIN_ เอง
 // @match        https://seller.shopee.co.th/*
 // @match        https://a.lnwstore.com/*
@@ -2745,6 +2745,78 @@ var QRCode=R("index"),EC=R("QRErrorCorrectLevel");(typeof window!=="undefined"?w
       b.onclick();
     })();
     const add = () => { if (!document.body.contains(b)) document.body.appendChild(b); };
+    add(); setInterval(add, 3000);
+  })();
+
+  /* ================= 📋 LnwShop ชุดค่าเริ่มต้นสินค้า (หน้าเพิ่ม/แก้สินค้า) =================
+   * บันทึกค่าจากหน้าที่กรอกไว้แล้ว (หมวด LnwShop · หมวด+คุณสมบัติ Shopee/Lazada · การแสดง/Sync ทุกช่องทาง · สภาพ/หน่วย ฯลฯ) เป็น "ชุด"
+   * แล้วใช้ชุดนั้นกับสินค้าใหม่ได้ในคลิกเดียว · แก้ค่าในหน้า (Vuex vars ของ LnwShop) เท่านั้น ไม่กดบันทึกแทน
+   * ไม่เก็บค่าที่เป็นของสินค้าแต่ละตัว: ชื่อ รหัส ราคา รูป รายละเอียด ตัวเลือก น้ำหนัก ฯลฯ · ชุดเก็บใน Tampermonkey ของเครื่องนี้ */
+  (function lnwPreset() {
+    if (location.hostname !== 'a.lnwstore.com' || !/\/inventory\/product\/(new|edit)\b/.test(location.pathname)) return;
+    const KEEP = /^(category_id|lnw_category_id|condition|condition_flag|condition_\d_option|unit|delivery_kind|prepare_duration|desc_show_pics|related_type|related_random_category_id|show_sw\w*|show_list_lnwshop|(lazada|shopee|facebook_shop)_(category_id|attributes|data)|ch\d+_(show_sw|attributes|data))$/;
+    const vmOf = () => { for (const e of document.querySelectorAll('div.product')) { const v = e.__vue__; if (v && v.$store && v.$store.state && v.$store.state.vars) return v; } for (const e of document.querySelectorAll('*')) { const v = e.__vue__; if (v && v.$store && v.$store.state && v.$store.state.vars && 'category_id' in v.$store.state.vars) return v; } return null; };
+    const load = () => { try { return JSON.parse(GM_getValue('lnwPresets', '[]')) || []; } catch (e) { return []; } };
+    const saveAll = a => GM_setValue('lnwPresets', JSON.stringify(a));
+    const esc3 = t => String(t == null ? '' : t).replace(/[<&"]/g, c => ({ '<': '&lt;', '&': '&amp;', '"': '&quot;' }[c]));
+    const clone = x => JSON.parse(JSON.stringify(x));
+    function describe(vm, v) {
+      const s = vm.$store.state, sh = s.ch_cat_datas && s.ch_cat_datas.shopee && s.ch_cat_datas.shopee.texts || {}, lz = s.ch_cat_datas && s.ch_cat_datas.lazada && s.ch_cat_datas.lazada.texts || {};
+      const cc = vm.choosed_category && String(vm.choosed_category.id) === String(v.category_id) ? vm.choosed_category.name : '';
+      const sw = k => v[k] === null || v[k] === undefined ? 'Auto' : +v[k] ? 'เปิด' : 'ปิด';
+      return { cat: cc || ('หมวด #' + v.category_id), shopee: +v.shopee_category_id ? (sh[v.shopee_category_id] || '#' + v.shopee_category_id) : '–', lazada: +v.lazada_category_id ? (lz[v.lazada_category_id] || '#' + v.lazada_category_id) : '–',
+        sync: 'Lazada ' + sw('ch1003_show_sw') + ' · Shopee KENGAMP ' + sw('ch1005_show_sw') + ' · KENGAMP2555 ' + sw('ch100001_show_sw') };
+    }
+    function snap(vm) {
+      const v = vm.$store.state.vars, o = {};
+      Object.keys(v).forEach(k => { if (KEEP.test(k)) o[k] = clone(v[k]); });
+      if (o.lazada_data && o.lazada_data.variation_links) o.lazada_data.variation_links = {};   // ลิงก์ตัวเลือกเป็นของสินค้าแต่ละตัว
+      return o;
+    }
+    function apply(vm, vals) {
+      const st = vm.$store; let n = 0;
+      Object.keys(vals).forEach(k => { if (!KEEP.test(k) || !(k in st.state.vars)) return; try { st.commit('update_var', { key: k, value: clone(vals[k]) }); n++; } catch (e) { } });
+      return n;
+    }
+    let panel = null;
+    function render() {
+      const vm = vmOf(); if (!panel) return;
+      const list = load(), cur = vm ? describe(vm, vm.$store.state.vars) : null;
+      panel.innerHTML = '<div style="display:flex;align-items:center;gap:8px"><b style="flex:1;font-size:14px">📋 ชุดค่าเริ่มต้นสินค้า</b><button data-x style="border:1px solid #ccc;background:#fff;border-radius:6px;padding:2px 9px;cursor:pointer">ปิด</button></div>' +
+        (!vm ? '<div style="color:#b42318;margin-top:6px">ยังอ่านหน้านี้ไม่ได้ – รอหน้าโหลดเสร็จแล้วกดปุ่มอีกครั้ง</div>' :
+        '<div style="margin:6px 0 8px;padding:7px 9px;background:#f6f8fa;border-radius:8px;font-size:12px;line-height:1.5"><b>หน้านี้ตอนนี้:</b> ' + esc3(cur.cat) + '<br>Shopee: ' + esc3(cur.shopee) + '<br>Lazada: ' + esc3(cur.lazada) + '<br>' + esc3(cur.sync) +
+          '<div style="text-align:right;margin-top:5px"><button data-save style="border:0;background:#2563eb;color:#fff;border-radius:6px;padding:5px 10px;cursor:pointer;font-weight:600">💾 บันทึกค่าหน้านี้เป็นชุด</button></div></div>' +
+        (list.length ? list.map((p, i) => '<div style="display:flex;gap:6px;align-items:center;padding:6px 0;border-top:1px dashed #ddd"><div style="flex:1;min-width:0"><b>' + esc3(p.name) + '</b><div style="font-size:11.5px;color:#667">' + esc3(p.info.cat) + ' · Shopee ' + esc3(String(p.info.shopee).slice(0, 30)) + ' · Lazada ' + esc3(String(p.info.lazada).slice(0, 30)) + '</div></div>' +
+          '<button data-use="' + i + '" style="border:0;background:#16a34a;color:#fff;border-radius:6px;padding:5px 10px;cursor:pointer;font-weight:600">ใช้</button><button data-del="' + i + '" title="ลบชุดนี้" style="border:1px solid #ddd;background:#fff;border-radius:6px;padding:4px 7px;cursor:pointer">🗑</button></div>').join('')
+          : '<div style="color:#667;font-size:12px">ยังไม่มีชุด – กรอกหน้า (หรือเปิดสินค้าเดิมที่ตั้งค่าครบแล้ว) แล้วกด 💾 บันทึกค่าหน้านี้เป็นชุด</div>')) +
+        '<div data-msg style="margin-top:6px;font-size:12px;color:#137333"></div>';
+      const msg = (t, bad) => { const m = panel.querySelector('[data-msg]'); m.style.color = bad ? '#b42318' : '#137333'; m.textContent = t; };
+      panel.querySelector('[data-x]').onclick = () => { panel.remove(); panel = null; };
+      if (!vm) return;
+      panel.querySelector('[data-save]').onclick = () => {
+        const v = vm.$store.state.vars, info = describe(vm, v), name = (prompt('ตั้งชื่อชุด', info.cat) || '').trim(); if (!name) return;
+        const list2 = load(), i = list2.findIndex(p => p.name === name);
+        if (i >= 0 && !confirm('มีชุด "' + name + '" อยู่แล้ว – บันทึกทับไหม?')) return;
+        const p = { name, info, vals: snap(vm), at: new Date().toISOString() }; if (i >= 0) list2[i] = p; else list2.push(p);
+        saveAll(list2); render(); msg('✅ บันทึกชุด "' + name + '" แล้ว (' + Object.keys(p.vals).length + ' ค่า)');
+      };
+      panel.querySelectorAll('[data-use]').forEach(b => b.onclick = () => {
+        const p = load()[+b.dataset.use]; if (!p) return;
+        const n = apply(vm, p.vals); render();
+        msg('✅ ใช้ชุด "' + p.name + '" แล้ว (' + n + ' ค่า) – ตรวจหมวดหมู่ Shopee/Lazada และ Sync แล้วกด บันทึก เอง');
+      });
+      panel.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { const a = load(), p = a[+b.dataset.del]; if (!p || !confirm('ลบชุด "' + p.name + '"?')) return; a.splice(+b.dataset.del, 1); saveAll(a); render(); });
+    }
+    const btn = document.createElement('button'); btn.textContent = '📋 ชุดค่า';
+    btn.title = 'ชุดค่าเริ่มต้นสินค้า: หมวด LnwShop · หมวด Shopee/Lazada · Sync ทุกช่องทาง';
+    btn.style.cssText = 'position:fixed;left:250px;bottom:18px;z-index:2147483000;background:#2563eb;color:#fff;border:0;border-radius:999px;padding:9px 15px;font:600 14px sans-serif;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.25)';
+    btn.onclick = () => {
+      if (panel) { panel.remove(); panel = null; return; }
+      panel = document.createElement('div');
+      panel.style.cssText = 'position:fixed;left:250px;bottom:64px;z-index:2147483000;width:380px;max-width:90vw;max-height:70vh;overflow:auto;background:#fff;color:#1f2328;border:1px solid #ddd;border-radius:12px;padding:12px;font:13px/1.45 sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.25)';
+      document.body.appendChild(panel); render();
+    };
+    const add = () => { if (document.body && !document.body.contains(btn)) document.body.appendChild(btn); };
     add(); setInterval(add, 3000);
   })();
 
