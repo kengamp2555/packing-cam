@@ -60,7 +60,10 @@
   #altRow button{font-size:13px;padding:8px 10px;color:var(--mut)}
 
   /* ===== ปรับรูป ===== */
-  #stage{position:relative;width:min(100vw,56dvh);aspect-ratio:1;margin:0 auto;background:#000;touch-action:none;overflow:hidden}
+  /* หน้าปรับรูป: รูปค้างไว้ด้านบน เลื่อนเฉพาะแถบปรับด้านล่าง */
+  #editTop{position:sticky;top:0;z-index:5;background:var(--bg);padding-bottom:8px;box-shadow:0 6px 10px -6px rgba(0,0,0,.8)}
+  #editTop header{padding-top:calc(env(safe-area-inset-top) + 6px);padding-bottom:6px}
+  #stage{position:relative;width:min(100vw,44dvh);aspect-ratio:1;margin:0 auto;background:#000;touch-action:none;overflow:hidden}
   #stage canvas{position:absolute;inset:0;width:100%;height:100%}
   #stage canvas{background:repeating-conic-gradient(#bbb 0 25%,#fff 0 50%) 0 0/20px 20px}
   #stage.pick{cursor:crosshair;outline:3px dashed var(--acc);outline-offset:-3px}
@@ -74,7 +77,8 @@
   .seg button+button{border-left:1px solid var(--line)}
   .seg button.on{background:var(--acc);color:#111;font-weight:700}
   .wrap{width:min(100vw,560px);margin:0 auto;padding:0 14px}
-  #viewSeg{margin:10px auto 0;width:min(100vw - 28px,320px)}
+  #viewSeg{margin:8px auto 0;width:min(100vw - 28px,320px)}
+  #viewSeg button{padding:6px}
   .ctl{background:var(--panel);border-radius:14px;padding:12px;margin-top:8px}
   .row{display:flex;align-items:center;gap:8px}
   .sl{margin:10px 0 4px}
@@ -141,6 +145,7 @@
 
 <!-- ===== หน้าปรับรูป ===== -->
 <section id="edit" class="screen" hidden>
+  <div id="editTop">
   <header>
     <button id="back">‹ ถ่ายเพิ่ม</button>
     <h1 id="editTitle">ปรับรูป</h1>
@@ -156,6 +161,7 @@
   </div>
   <div class="seg" id="viewSeg">
     <button data-v="1">ก่อน</button><button data-v="0.5" class="on">เทียบ</button><button data-v="0">หลัง</button>
+  </div>
   </div>
   <div id="editStrip" class="strip"></div>
   <div class="wrap">
@@ -1131,7 +1137,7 @@ stage.addEventListener('pointermove', e => {
 /* แตะจุดสีขาว */
 function setPick(on) {
   pickMode = on; stage.classList.toggle('pick', on); $('pickHint').hidden = !on;
-  if (on) { setSplit(1); window.scrollTo({ top: 0, behavior: 'smooth' }); }   // ให้แตะบนภาพต้นฉบับ
+  if (on) setSplit(1);                  // ให้แตะบนภาพต้นฉบับ (รูปค้างอยู่บนจอแล้ว ไม่ต้องเลื่อน)
 }
 $('pickBtn').onclick = () => setPick(!pickMode);
 $('pickClear').onclick = () => { S(photos[cur]).pick = null; commit(); toast('ยกเลิกจุดขาวแล้ว'); };
