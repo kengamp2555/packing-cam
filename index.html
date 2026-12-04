@@ -576,12 +576,12 @@ function profitSoon(ms) { if (!S.profit) return; clearTimeout(pfSoon); pfSoon = 
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.profit) loadProfit(); });
 setTimeout(() => { const b = $('pfBar'); if (b) { b.onclick = () => { pfShowMiss = !pfShowMiss; renderProfit(); loadProfit(); }; b.title = 'แตะ = อัปเดต + ดูกล่องที่ยังไม่นับ'; } loadProfit(); }, 800);
 
-var wantFresh = false;   // กด 🔄 ตอนที่กำลังโหลดรอบปกติอยู่ (เช่น เพิ่งเปิดหน้าต่าง) → จำไว้ แล้วอัปเดตต่อทันทีที่รอบนั้นเสร็จ (เดิม = กดแล้วเงียบ ต้องกดซ้ำ)
+var wantFresh = false, freshBusy = false;   // กด 🔄 ตอนที่กำลังโหลดรอบปกติอยู่ (เช่น เพิ่งเปิดหน้าต่าง) → จำไว้ แล้วอัปเดตต่อทันทีที่รอบนั้นเสร็จ (เดิม = กดแล้วเงียบ ต้องกดซ้ำ)
 function loadHold(fresh) {
   if (!IN_GAS && !API_URL) return Promise.resolve();
   if (todayBusy) { if (fresh && !wantFresh) { wantFresh = true; renderToday('⏳ กำลังโหลดรอบก่อนอยู่ – เสร็จแล้วจะอัปเดตจาก Lazada/Shopee ต่อให้เลย ไม่ต้องกดซ้ำ'); } return Promise.resolve(); }
-  todayBusy = true;
-  const next = () => { if (wantFresh && !fresh) { wantFresh = false; setTimeout(() => loadHold(true), 0); return true; } if (fresh) wantFresh = false; return false; };
+  todayBusy = true; freshBusy = !!fresh;
+  const next = () => { freshBusy = false; if (wantFresh && !fresh) { wantFresh = false; setTimeout(() => loadHold(true), 0); return true; } if (fresh) wantFresh = false; return false; };
   if (fresh) renderToday('⏳ กำลังดึงข้อมูลล่าสุดจาก Lazada… (ประมาณ 20–60 วินาที)');
   return callApi(fresh ? 'todayRefresh' : 'today', {}).then(r => {
     todayBusy = false;
@@ -628,7 +628,7 @@ function renderToday(msg) {
   let h = '<div class="row2"><b style="font-size:18px">🔔 สถานะส่งของ ' + (r ? th(r.today) : '') + '</b><button id="tdClose">✕</button></div>';
   h += '<div class="row2" style="margin-top:8px"><span class="mut">' + (msg ? esc(msg) : r && r.updatedAt ? 'ข้อมูล Lazada ล่าสุด ' + esc(r.updatedAt.slice(11, 16)) + ' น.' : '') + '</span>' +
     '<span style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end"><button id="tdAuto" style="background:#2a2f3a;border:1px solid #3b6cf6">' + esc(autoLabel(r && r.auto)) + '</button>' +
-    '<button class="pri" id="tdRefresh"' + (todayBusy || wantFresh ? ' disabled' : '') + '>' + (todayBusy || wantFresh ? '⏳ กำลังอัปเดต…' : '🔄 อัปเดตทันที') + '</button></span></div>' +
+    '<button class="pri" id="tdRefresh"' + (freshBusy || wantFresh ? ' disabled' : '') + '>' + (freshBusy || wantFresh ? '⏳ กำลังอัปเดต…' : '🔄 อัปเดตทันที') + '</button></span></div>' +
     (autoOpen ? autoBox(r && r.auto) : '') +
     '<div class="mut" style="margin-top:6px;background:#1f2430;border-radius:10px;padding:8px 10px">📌 ก่อนกดอัปเดต (Shopee): เปิดแท็บ <b>seller.shopee.co.th → คำสั่งซื้อ → การคืนเงิน/คืนสินค้า/ยกเลิก</b> ค้างไว้ ร้านละ 1 แท็บ ในโปรไฟล์ Chrome ของร้านนั้น (คอมที่ลง Tampermonkey · ห้ามให้คอมหลับ) · Lazada ไม่ต้องเปิดอะไร</div>';
   if (!r) { $('todaySheet').innerHTML = h + '<p class="mut">กำลังโหลด…</p>'; bindToday(); return; }
