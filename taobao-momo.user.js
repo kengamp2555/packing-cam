@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Taobao + Momo Cargo → Import Tracker
 // @namespace    import-tracker
-// @version      3.7.1
+// @version      3.8
 // @description  ดึงออเดอร์ Taobao (เลขพัสดุจีน + สินค้า) และสถานะ Momo Cargo ส่งเข้า Import Tracker อัตโนมัติ · อ่านอย่างเดียว ไม่กดยืนยัน/ซื้อ/จ่าย
 // @match        https://buyertrade.taobao.com/trade/itemlist/list_bought_items.htm*
 // @match        https://market.m.taobao.com/app/dinamic/pc-trade-logistics/*
@@ -20,6 +20,8 @@
 // @grant        unsafeWindow
 // @connect      script.google.com
 // @connect      script.googleusercontent.com
+// @connect      susercontent.com
+// @connect      shopee.co.th
 // @run-at       document-start
 // @updateURL    https://kengamp2555.github.io/packing-cam/taobao-momo.user.js
 // @downloadURL  https://kengamp2555.github.io/packing-cam/taobao-momo.user.js
@@ -187,11 +189,17 @@
       b.innerHTML = '<b style="color:#ee4d2d">⭐ ตัวช่วยรีวิว</b> <span style="color:#666;font-size:12px">เลือกดาว + พิมพ์สั้นๆ ว่าใช้แล้วเป็นยังไง → ระบบเรียบเรียงให้ · ตรวจแก้ แนบรูปที่ถ่ายเอง แล้วกด ยืนยัน เอง</span>' +
         '<div style="display:flex;gap:6px;align-items:center;margin:6px 0;flex-wrap:wrap">ดาวทุกช่อง ' + [5, 4, 3, 2, 1].map(n => '<button type="button" data-n="' + n + '" style="padding:3px 9px;border:1px solid #ee4d2d;border-radius:6px;background:' + (n === 5 ? '#ee4d2d;color:#fff' : '#fff;color:#ee4d2d') + ';cursor:pointer">' + n + '★</button>').join('') + '<span id="spRvS" style="color:#666;font-size:12px"></span></div>' +
         '<textarea id="spRvN" rows="2" placeholder=""เช่น ของตรงปก เสียงดี แพ็คมาดี ส่งไว (คั่นด้วย , หรือขึ้นบรรทัดใหม่)" style="width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #ccc;border-radius:6px;font:13px sans-serif"></textarea>' +
+        '<div id="spRvDl" style="margin-top:6px;font-size:12px"></div>' +
         '<div style="display:flex;gap:8px;align-items:center;margin-top:6px"><button type="button" id="spRvGo" style="padding:6px 14px;border:0;border-radius:6px;background:#ee4d2d;color:#fff;font-weight:600;cursor:pointer">✨ เรียบเรียงใส่ช่องรีวิว</button><span id="spRvM" style="font-size:12px;color:#137333"></span></div>';
       const first = m.querySelector('textarea'); let anchor = first; for (let i = 0; i < 12 && anchor.parentElement && anchor.parentElement !== m; i++) anchor = anchor.parentElement;
       (anchor.parentElement === m ? anchor : m.firstElementChild).insertAdjacentElement(anchor.parentElement === m ? 'beforebegin' : 'afterend', b);
       const S = id => b.querySelector('#' + id);
       setTimeout(() => { const h = hideName(m); if (h) S('spRvS').textContent = h; }, 600);
+      // ⬇️ โหลดรูปแรก + วิดีโอแรกของสินค้า: กดที่รูปสินค้า (เปิดหน้าสินค้า) → หน้าสินค้าโหลดให้อัตโนมัติ (ภายใน 60 วิ)
+      const dlBox = S('spRvDl'), ths = mainTas(m).map(t => thumbOf(m, t)).filter(Boolean);
+      dlBox.innerHTML = ths.map((im, i) => '<button type="button" data-dl="' + i + '" style="margin:2px 6px 2px 0;padding:3px 9px;border:1px solid #2563eb;border-radius:6px;background:#fff;color:#2563eb;cursor:pointer">⬇️ รูป+วิดีโอ: ' + (prodOf(m, mainTas(m)[i]).name || 'สินค้า ' + (i + 1)).slice(0, 28) + '</button>').join('');
+      dlBox.querySelectorAll('[data-dl]').forEach(x => x.onclick = () => { GM_setValue('kgdlAt', Date.now()); const im = ths[+x.dataset.dl], a = im.closest('a[href]');
+        if (a) window.open(a.href, '_blank'); else (im.parentElement || im).click(); x.textContent = '⏳ เปิดหน้าสินค้าแล้ว – กำลังโหลดไฟล์ที่แท็บนั้น'; });
       // ค่าเริ่มต้น: "ดี" แล้วเรียบเรียงให้เลย (ช่องรีวิวที่ว่างเท่านั้น) · แก้คำแล้วกด ✨ ใหม่ได้
       S('spRvN').value = GM_getValue('spRvDefault', 'ดี');
       setTimeout(() => { if (mainTas(m).every(t => !t.value.trim())) S('spRvGo').click(); }, 900);
@@ -338,6 +346,21 @@
         catch (e) { say2('sp_nmsg', '❌ ' + e.message, true); }
         $('sp_ngo').disabled = false; };
     }
+    // ⬇️ เปิดมาจากปุ่มในตัวช่วยรีวิว (ภายใน 60 วิ) → โหลดรูปแรก + วิดีโอแรกของสินค้าลงเครื่อง (โฟลเดอร์ดาวน์โหลด)
+    const gmGet = (url, type) => new Promise((ok, no) => GM_xmlhttpRequest({ method: 'GET', url, responseType: type || 'blob', onload: r => r.status === 200 ? ok(r.response) : no(new Error('HTTP ' + r.status)), onerror: () => no(new Error('โหลดไม่ได้')) }));
+    const saveBlob = (b, name) => { const u = URL.createObjectURL(b), a = document.createElement('a'); a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); };
+    async function dlFirst() {
+      const x = read(), base = (x.title || 'shopee').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 50), note = [];
+      const t = document.createElement('div'); t.style.cssText = 'position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:2147483647;background:#1f2328;color:#fff;padding:9px 14px;border-radius:10px;font:13px sans-serif';
+      t.textContent = '⬇️ กำลังโหลดรูป/วิดีโอแรกของสินค้า…'; document.body.appendChild(t);
+      const img = (x.pic || '').replace(/_tn$/, '');
+      if (img) { try { const b = await gmGet(img); saveBlob(b, base + '_รูป1.' + (/png/.test(b.type) ? 'png' : 'jpg')); note.push('รูป ✓'); } catch (e) { note.push('รูป ✗ ' + e.message); } } else note.push('ไม่พบรูป');
+      let vid = (document.querySelector('video[src*=".mp4"]') || {}).src || '';
+      if (!vid) { const mm = /https?:(?:\\?\/){2}[^"'\s]+?\.mp4/.exec(document.documentElement.innerHTML.replace(/\\u002F/g, '/')); if (mm) vid = mm[0].replace(/\\\//g, '/'); }
+      if (vid) { try { const b = await gmGet(vid); saveBlob(b, base + '_วิดีโอ1.mp4'); note.push('วิดีโอ ✓'); } catch (e) { note.push('วิดีโอ ✗ ' + e.message); } } else note.push('สินค้านี้ไม่มีวิดีโอ (หรือยังไม่โหลด)');
+      t.textContent = '⬇️ ' + note.join(' · '); setTimeout(() => t.remove(), 6000);
+    }
+    let dlWait = 0; setInterval(() => { const at = +GM_getValue('kgdlAt', 0); if (!at || Date.now() - at > 60000 || !ids() || dlWait) return; dlWait = 1; GM_setValue('kgdlAt', 0); setTimeout(() => dlFirst().finally(() => { dlWait = 0; }), 3000); }, 1000);
     // Shopee เปลี่ยนหน้าโดยไม่โหลดใหม่ → เช็กลิงก์ทุก 1 วิ
     let last = ''; setInterval(() => { if (location.href !== last) { last = location.href; const p = document.getElementById('spPanel'); if (p) p.remove(); } if (document.body) ui(); }, 1000);
   }
