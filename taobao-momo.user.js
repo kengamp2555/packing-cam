@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Taobao + Momo Cargo → Import Tracker
 // @namespace    import-tracker
-// @version      3.11
+// @version      3.12
 // @description  ดึงออเดอร์ Taobao (เลขพัสดุจีน + สินค้า) และสถานะ Momo Cargo ส่งเข้า Import Tracker อัตโนมัติ · อ่านอย่างเดียว ไม่กดยืนยัน/ซื้อ/จ่าย
 // @match        https://buyertrade.taobao.com/trade/itemlist/list_bought_items.htm*
 // @match        https://market.m.taobao.com/app/dinamic/pc-trade-logistics/*
@@ -205,7 +205,8 @@
       // ⬇️ โหลดรูปแรก + วิดีโอแรกของสินค้า: กดที่รูปสินค้า (เปิดหน้าสินค้า) → หน้าสินค้าโหลดให้อัตโนมัติ (ภายใน 60 วิ)
       const dlBox = S('spRvDl'), ths = mainTas(m).map(t => thumbOf(m, t)).filter(Boolean);
       dlBox.innerHTML = ths.map((im, i) => '<button type="button" data-dl="' + i + '" style="margin:2px 6px 2px 0;padding:3px 9px;border:1px solid #2563eb;border-radius:6px;background:#fff;color:#2563eb;cursor:pointer">⬇️ รูป+วิดีโอ: ' + (prodOf(m, mainTas(m)[i]).name || 'สินค้า ' + (i + 1)).slice(0, 28) + '</button>').join('');
-      dlBox.querySelectorAll('[data-dl]').forEach(x => x.onclick = () => { GM_setValue('kgdlAt', Date.now()); const im = ths[+x.dataset.dl], a = im.closest('a[href]');
+      dlBox.querySelectorAll('[data-dl]').forEach(x => x.onclick = () => { const im = ths[+x.dataset.dl], a = im.closest('a[href]'), mi = a && (/-i\.\d+\.(\d+)/.exec(a.href) || /\/product\/\d+\/(\d+)/.exec(a.href));
+        GM_setValue('kgdlAt', JSON.stringify({ at: Date.now(), item: mi ? mi[1] : '' }));
         if (a) window.open(a.href, '_blank'); else (im.parentElement || im).click(); x.textContent = '⏳ เปิดหน้าสินค้าแล้ว – กำลังโหลดไฟล์ที่แท็บนั้น'; });
       // ค่าเริ่มต้น: "ดี" แล้วเรียบเรียงให้เลย (ช่องรีวิวที่ว่างเท่านั้น) · แก้คำแล้วกด ✨ ใหม่ได้
       S('spRvN').value = GM_getValue('spRvDefault', 'ดี');
@@ -385,9 +386,12 @@
       if (vid) { try { const b = await gmGet(vid); saveBlob(b, base + '_วิดีโอ1.mp4'); note.push('วิดีโอ ✓'); } catch (e) { note.push('วิดีโอ ✗ ' + e.message + ' → เปิดในแท็บใหม่ให้กดบันทึกเอง'); window.open(vid, '_blank'); } } else note.push('สินค้านี้ไม่มีวิดีโอ (หรือยังไม่โหลด)');
       t.textContent = '⬇️ ' + note.join(' · '); setTimeout(() => t.remove(), 6000);
     }
-    let dlWait = 0; setInterval(() => { const at = +GM_getValue('kgdlAt', 0); if (!at || Date.now() - at > 60000 || !ids() || dlWait) return; dlWait = 1; GM_setValue('kgdlAt', 0); setTimeout(() => dlFirst().finally(() => { dlWait = 0; }), 3000); }, 1000);
+    // รับงานเฉพาะแท็บที่เพิ่งเปิดหลังกดปุ่ม (และเป็นสินค้าตัวเดียวกัน) · แท็บสินค้าเก่าที่เปิดค้างไว้ไม่รับ → ไม่โหลดซ้ำ
+    let urlAt = Date.now(), dlWait = 0; setInterval(() => { if (dlWait || !ids()) return; let q; try { q = JSON.parse(GM_getValue('kgdlAt', '') || 'null'); } catch (e) { q = null; }
+      if (!q || !q.at || Date.now() - q.at > 60000 || urlAt < q.at - 1000 || (q.item && q.item !== ids().item)) return;
+      dlWait = 1; GM_setValue('kgdlAt', ''); setTimeout(() => dlFirst().finally(() => { dlWait = 0; }), 3000); }, 1000);
     // Shopee เปลี่ยนหน้าโดยไม่โหลดใหม่ → เช็กลิงก์ทุก 1 วิ
-    let last = ''; setInterval(() => { if (location.href !== last) { last = location.href; const p = document.getElementById('spPanel'); if (p) p.remove(); } if (document.body) ui(); }, 1000);
+    let last = ''; setInterval(() => { if (location.href !== last) { if (last) urlAt = Date.now(); last = location.href; const p = document.getElementById('spPanel'); if (p) p.remove(); } if (document.body) ui(); }, 1000);
   }
   const ORIG_PAGE = /buyertrade\.taobao\.com\/trade\/itemlist\/list_bought_items|market\.m\.taobao\.com\/app\/dinamic\/pc-trade-logistics|momocargo\.com/;
   if (!ORIG_PAGE.test(location.href)) {
