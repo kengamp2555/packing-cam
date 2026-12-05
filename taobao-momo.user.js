@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Taobao + Momo Cargo → Import Tracker
 // @namespace    import-tracker
-// @version      3.9
+// @version      3.10
 // @description  ดึงออเดอร์ Taobao (เลขพัสดุจีน + สินค้า) และสถานะ Momo Cargo ส่งเข้า Import Tracker อัตโนมัติ · อ่านอย่างเดียว ไม่กดยืนยัน/ซื้อ/จ่าย
 // @match        https://buyertrade.taobao.com/trade/itemlist/list_bought_items.htm*
 // @match        https://market.m.taobao.com/app/dinamic/pc-trade-logistics/*
@@ -180,7 +180,7 @@
       const on = cb.tagName === 'INPUT' ? cb.checked : cb.getAttribute('aria-checked') === 'true' || /checked|selected|active/i.test(String(cb.className)) || !!cb.querySelector('svg,[class*="tick" i],[class*="check" i]');
       if (on) cb.click(); return on ? 'เอาติ๊ก "แสดงชื่อ" ออกแล้ว' : '';
     };
-    // ช่องรีวิวหลัก ("แบ่งปันประสบการณ์…") เท่านั้น · ช่องหัวข้อย่อย (กลิ่นหอม/บรรจุภัณฑ์ ฯลฯ) ไม่แตะ
+    // ช่องรีวิวหลัก ("แบ่งปันประสบการณ์…") · ช่องหัวข้อย่อยเติมแยกจากข้อความสีเทา
     const mainTas = m => { const by = new Map(); Array.from(m.querySelectorAll('textarea')).filter(t => t.id !== 'spRvN' && !t.closest('#spRv')).forEach(t => by.set(thumbOf(m, t) || 'x', t)); return Array.from(by.values()); };
     let stars = 5;
     function inject(m) {
@@ -210,8 +210,11 @@
       S('spRvGo').onclick = () => {
         const notes = S('spRvN').value.trim(); if (!notes) { S('spRvM').style.color = '#b42318'; S('spRvM').textContent = 'พิมพ์สั้นๆ ก่อนว่าใช้แล้วเป็นยังไง'; return; }
         const tas = mainTas(m); let k = 0; hideName(m);
+        // ช่องหัวข้อย่อย (พื้นผิว/ประสิทธิภาพ/กลิ่น ฯลฯ) ที่ยังว่าง → ใส่ข้อความตัวอย่างสีเทาของ Shopee ให้เป็นตัวหนังสือจริง (แก้ได้)
+        let sub = 0; Array.from(m.querySelectorAll('textarea,input[type=text],input:not([type])')).filter(e => e.id !== 'spRvN' && !e.closest('#spRv') && tas.indexOf(e) < 0 && !e.value.trim() && (e.placeholder || '').trim())
+          .forEach(e => { if (e.tagName === 'TEXTAREA') setVal(e, e.placeholder.trim()); else { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, e.placeholder.trim()); e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); } sub++; });
         tas.forEach(ta => { if (ta.value.trim() && !confirm('ช่องรีวิวมีข้อความอยู่แล้ว เขียนทับไหม?\n\n' + ta.value.slice(0, 80))) return; setVal(ta, compose(notes, prodOf(m, ta), stars)); k++; });
-        S('spRvM').style.color = '#137333'; S('spRvM').textContent = k ? '✅ ใส่ ' + k + ' ช่องแล้ว – ตรวจ/แก้ข้อความ แนบรูปที่ถ่ายเอง แล้วกด ยืนยัน' : 'ไม่พบช่องรีวิว';
+        S('spRvM').style.color = '#137333'; S('spRvM').textContent = k ? '✅ ใส่ ' + k + ' ช่องแล้ว' + (sub ? ' + หัวข้อย่อย ' + sub + ' ช่อง' : '') + ' – ตรวจ/แก้ข้อความ แนบรูปที่ถ่ายเอง แล้วกด ยืนยัน' : 'ไม่พบช่องรีวิว';
       };
     }
     setInterval(() => { if (!/\/user\/purchase/.test(location.pathname) || !document.body) return; const m = modal(); if (m) inject(m); }, 1000);
