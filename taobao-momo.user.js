@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Taobao + Momo Cargo → Import Tracker
 // @namespace    import-tracker
-// @version      3.8
+// @version      3.9
 // @description  ดึงออเดอร์ Taobao (เลขพัสดุจีน + สินค้า) และสถานะ Momo Cargo ส่งเข้า Import Tracker อัตโนมัติ · อ่านอย่างเดียว ไม่กดยืนยัน/ซื้อ/จ่าย
 // @match        https://buyertrade.taobao.com/trade/itemlist/list_bought_items.htm*
 // @match        https://market.m.taobao.com/app/dinamic/pc-trade-logistics/*
@@ -22,6 +22,7 @@
 // @connect      script.googleusercontent.com
 // @connect      susercontent.com
 // @connect      shopee.co.th
+// @connect      shopee.com
 // @run-at       document-start
 // @updateURL    https://kengamp2555.github.io/packing-cam/taobao-momo.user.js
 // @downloadURL  https://kengamp2555.github.io/packing-cam/taobao-momo.user.js
@@ -216,6 +217,22 @@
     setInterval(() => { if (!/\/user\/purchase/.test(location.pathname) || !document.body) return; const m = modal(); if (m) inject(m); }, 1000);
   }
   function spCapture() {
+    // 🎬 ดักข้อมูลสินค้าที่หน้าเว็บโหลดเอง (pdp/get_pc) → เก็บลิงก์วิดีโอของสินค้า (วิดีโอไม่อยู่ใน HTML จนกว่าจะกดเล่น)
+    const VID = {};
+    const vidScan = t => { if (!/mp4|video_info/.test(t || '')) return; let j; try { j = JSON.parse(t); } catch (e) { return; }
+      const it = (j && j.data && (j.data.item || j.data)) || {}, iid = String(it.item_id || it.itemid || ''), out = [];
+      (it.video_info_list || []).forEach(v => { const u = (v.default_format && v.default_format.url) || ((v.formats || []).find(f => f && f.url) || {}).url || v.url || ''; if (u) out.push(u); });
+      if (!out.length) { const walk = (o, d) => { if (!o || d > 6 || out.length) return; if (typeof o === 'string') { if (/^https?:\/\/[^\s"']+\.mp4(\?|$)/.test(o)) out.push(o); return; } if (typeof o === 'object') for (const k in o) { if (/rating|review|comment/i.test(k)) continue; walk(o[k], d + 1); } }; walk(it, 0); }
+      if (out.length) VID[iid || 'last'] = out; };
+    try { const X = W.XMLHttpRequest && W.XMLHttpRequest.prototype; if (X && !X.__spv) { X.__spv = 1; const open = X.open, send = X.send;
+        X.open = function (m, u) { this.__spU = String(u || ''); return open.apply(this, arguments); };
+        X.send = function () { if (/\/api\/v4\/(pdp\/get|item\/get)/.test(this.__spU)) this.addEventListener('load', () => { try { vidScan(typeof this.response === 'string' || !this.response ? this.responseText : JSON.stringify(this.response)); } catch (e) { } }); return send.apply(this, arguments); }; }
+      const f = W.fetch; if (f && !f.__spv) { const nf = function (u) { const p = f.apply(this, arguments); const url = String((u && u.url) || u || ''); if (/\/api\/v4\/(pdp\/get|item\/get)/.test(url)) p.then(r => r.clone().text()).then(vidScan).catch(() => { }); return p; }; nf.__spv = 1; W.fetch = nf; }
+    } catch (e) { }
+    const findVid = item => { if (VID[item] && VID[item][0]) return VID[item][0]; if (VID.last && VID.last[0]) return VID.last[0];
+      const v = Array.from(document.querySelectorAll('video, video source')).map(e => e.currentSrc || e.src || '').find(u => /^https?:/.test(u)); if (v) return v;
+      try { const r = performance.getEntriesByType('resource').map(e => e.name).find(u => /susercontent\.com|shopee/.test(u) && /\.mp4(\?|$)/.test(u)); if (r) return r; } catch (e) { }
+      const mm = /https?:(?:\\?\/){2}[^"'\s]+?\.mp4/.exec(document.documentElement.innerHTML.replace(/\\u002F/g, '/')); return mm ? mm[0].replace(/\\\//g, '/') : ''; };
     const ids = () => { const m = /-i\.(\d+)\.(\d+)/.exec(location.pathname) || /\/product\/(\d+)\/(\d+)/.exec(location.pathname); return m ? { shop: m[1], item: m[2] } : null; };
     const esc2 = t => String(t || '').replace(/[<&"]/g, c => ({ '<': '&lt;', '&': '&amp;', '"': '&quot;' }[c]));
     const txt = el => (el && (el.innerText || el.textContent) || '').replace(/\s+/g, ' ').trim();
@@ -355,9 +372,8 @@
       t.textContent = '⬇️ กำลังโหลดรูป/วิดีโอแรกของสินค้า…'; document.body.appendChild(t);
       const img = (x.pic || '').replace(/_tn$/, '');
       if (img) { try { const b = await gmGet(img); saveBlob(b, base + '_รูป1.' + (/png/.test(b.type) ? 'png' : 'jpg')); note.push('รูป ✓'); } catch (e) { note.push('รูป ✗ ' + e.message); } } else note.push('ไม่พบรูป');
-      let vid = (document.querySelector('video[src*=".mp4"]') || {}).src || '';
-      if (!vid) { const mm = /https?:(?:\\?\/){2}[^"'\s]+?\.mp4/.exec(document.documentElement.innerHTML.replace(/\\u002F/g, '/')); if (mm) vid = mm[0].replace(/\\\//g, '/'); }
-      if (vid) { try { const b = await gmGet(vid); saveBlob(b, base + '_วิดีโอ1.mp4'); note.push('วิดีโอ ✓'); } catch (e) { note.push('วิดีโอ ✗ ' + e.message); } } else note.push('สินค้านี้ไม่มีวิดีโอ (หรือยังไม่โหลด)');
+      const vid = findVid((ids() || {}).item || '');
+      if (vid) { try { const b = await gmGet(vid); saveBlob(b, base + '_วิดีโอ1.mp4'); note.push('วิดีโอ ✓'); } catch (e) { note.push('วิดีโอ ✗ ' + e.message + ' → เปิดในแท็บใหม่ให้กดบันทึกเอง'); window.open(vid, '_blank'); } } else note.push('สินค้านี้ไม่มีวิดีโอ (หรือยังไม่โหลด)');
       t.textContent = '⬇️ ' + note.join(' · '); setTimeout(() => t.remove(), 6000);
     }
     let dlWait = 0; setInterval(() => { const at = +GM_getValue('kgdlAt', 0); if (!at || Date.now() - at > 60000 || !ids() || dlWait) return; dlWait = 1; GM_setValue('kgdlAt', 0); setTimeout(() => dlFirst().finally(() => { dlWait = 0; }), 3000); }, 1000);
