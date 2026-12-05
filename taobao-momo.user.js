@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Taobao + Momo Cargo → Import Tracker
 // @namespace    import-tracker
-// @version      3.13
+// @version      3.14
 // @description  ดึงออเดอร์ Taobao (เลขพัสดุจีน + สินค้า) และสถานะ Momo Cargo ส่งเข้า Import Tracker อัตโนมัติ · อ่านอย่างเดียว ไม่กดยืนยัน/ซื้อ/จ่าย
 // @match        https://buyertrade.taobao.com/trade/itemlist/list_bought_items.htm*
 // @match        https://market.m.taobao.com/app/dinamic/pc-trade-logistics/*
@@ -13,6 +13,7 @@
 // @match        https://*.tmall.com/*
 // @match        https://shopee.co.th/*
 // @grant        GM_xmlhttpRequest
+// @grant        GM_download
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_registerMenuCommand
@@ -382,23 +383,52 @@
         catch (e) { say2('sp_nmsg', '❌ ' + e.message, true); }
         $('sp_ngo').disabled = false; };
     }
-    // ⬇️ เปิดมาจากปุ่มในตัวช่วยรีวิว (ภายใน 60 วิ) → โหลดรูปแรก + วิดีโอแรกของสินค้าลงเครื่อง (โฟลเดอร์ดาวน์โหลด)
+    // ⬇️ เปิดมาจากปุ่มในตัวช่วยรีวิว (ภายใน 60 วิ) → โหลดรูปแรก + วิดีโอแรกของสินค้า (โฟลเดอร์ ดาวน์โหลด/Shopee/<ชื่อสินค้า>/)
+    // วิธีหาไฟล์ยกมาจากสคริปต์ Shopee Media Downloader (ที่ใช้ได้ดี): สแกนรูป/วิดีโอใน DOM + ไฟล์ที่หน้าเว็บโหลดแล้ว + HTML · เลือก "รูปแรก ≥300px + วิดีโอแรก"
     const gmGet = (url, type) => new Promise((ok, no) => GM_xmlhttpRequest({ method: 'GET', url, responseType: type || 'blob', onload: r => r.status === 200 ? ok(r.response) : no(new Error('HTTP ' + r.status)), onerror: () => no(new Error('โหลดไม่ได้')) }));
     const saveBlob = (b, name) => { const u = URL.createObjectURL(b), a = document.createElement('a'); a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); };
+    const smdScan = () => {
+      const images = new Map(), videos = new Map();
+      const imgRe = /https?:\/\/((?:[a-z0-9-]+\.)*(?:susercontent\.com|shopee\.[a-z.]+))\/file\/([A-Za-z0-9_-]+)/gi;
+      const vidRe = /https?:\/\/[^"'\s\\)<>]+?\.mp4(?:\?[^"'\s\\)<>]*)?/gi;
+      const addText = text => { if (!text) return; text = text.replace(/\\u002F/gi, '/').replace(/\\\//g, '/').replace(/&amp;/g, '&');
+        for (const m of text.matchAll(imgRe)) { const id = m[2].replace(/_tn$/, ''); if (id.length < 16) continue; if (!images.has(id)) images.set(id, 'https://' + m[1] + '/file/' + id); }
+        for (const m of text.matchAll(vidRe)) { const url = m[0]; if (!/susercontent|shopee/i.test(url)) continue; try { const key = new URL(url).pathname; if (!videos.has(key)) videos.set(key, url); } catch (e) { } } };
+      document.querySelectorAll("img, source, video, [style*='background']").forEach(el => { if (el.closest('#spPanel')) return;
+        addText([el.currentSrc, el.src, el.getAttribute('srcset'), el.getAttribute('data-src'), el.getAttribute('poster'), el.getAttribute('style')].filter(Boolean).join(' ')); });
+      performance.getEntriesByType('resource').forEach(e => addText(e.name));
+      addText(document.documentElement.innerHTML);
+      return { images: [...images.values()], videos: [...videos.values()] };
+    };
+    const imgSide = url => new Promise(res => { const im = new Image(), t = setTimeout(() => res(0), 10000); im.onload = () => { clearTimeout(t); res(Math.max(im.naturalWidth, im.naturalHeight)); }; im.onerror = () => { clearTimeout(t); res(0); }; im.src = url; });
+    const gmDl = (url, name) => new Promise((ok, no) => { try { GM_download({ url, name, saveAs: false, onload: ok, onerror: e => no(new Error((e && (e.error || e.details)) || 'ดาวน์โหลดไม่ได้')), ontimeout: () => no(new Error('timeout')) }); } catch (e) { no(e); } });
+    const dlOne = async (url, name) => { try { await gmDl(url, name); } catch (e) { saveBlob(await gmGet(url), name.split('/').pop()); } };
     async function dlFirst() {
-      const x = read(), base = (x.title || 'shopee').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 50), note = [];
+      const x = read(), folder = 'Shopee/' + ((x.title || 'shopee').replace(/[\\/:*?"<>|~\x00-\x1f]/g, '_').replace(/\s+/g, ' ').trim().slice(0, 80).replace(/[. ]+$/, '') || 'shopee'), note = [];
       const t = document.createElement('div'); t.style.cssText = 'position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:2147483647;background:#1f2328;color:#fff;padding:9px 14px;border-radius:10px;font:13px sans-serif';
-      t.textContent = '⬇️ กำลังโหลดรูป/วิดีโอแรกของสินค้า…'; document.body.appendChild(t);
-      const img = (x.pic || '').replace(/_tn$/, '');
-      if (img) { try { const b = await gmGet(img); saveBlob(b, base + '_รูป1.' + (/png/.test(b.type) ? 'png' : 'jpg')); note.push('รูป ✓'); } catch (e) { note.push('รูป ✗ ' + e.message); } } else note.push('ไม่พบรูป');
-      const vid = findVid((ids() || {}).item || '');
-      if (vid) { try { const b = await gmGet(vid); saveBlob(b, base + '_วิดีโอ1.mp4'); note.push('วิดีโอ ✓'); } catch (e) { note.push('วิดีโอ ✗ ' + e.message + ' → เปิดในแท็บใหม่ให้กดบันทึกเอง'); window.open(vid, '_blank'); } } else note.push('สินค้านี้ไม่มีวิดีโอ (หรือยังไม่โหลด)');
+      t.textContent = '⬇️ กำลังหารูป/วิดีโอแรกของสินค้า…'; document.body.appendChild(t);
+      // รอหน้าโหลด: สแกนซ้ำทุก 1.5 วิ (สูงสุด ~12 วิ) จนเจอทั้งรูปและวิดีโอ · วิดีโอจากข้อมูลสินค้าที่ดักไว้ใช้เสริม
+      let d = { images: [], videos: [] };
+      for (let i = 0; i < 8; i++) { d = smdScan(); const v = findVid((ids() || {}).item || ''); if (v && d.videos.indexOf(v) < 0 && !d.videos.length) d.videos.push(v); if (d.images.length && d.videos.length) break; await new Promise(r => setTimeout(r, 1500)); }
+      let img = null; for (const u of d.images) { if (await imgSide(u) >= 300) { img = u; break; } }
+      const vid = d.videos[0] || null;
+      t.textContent = '⬇️ กำลังดาวน์โหลด…';
+      if (img) { try { await dlOne(img, folder + '/image_01.jpg'); note.push('รูป ✓'); } catch (e) { note.push('รูป ✗ ' + e.message); } } else note.push('ไม่พบรูป');
+      if (vid) { try { await dlOne(vid, folder + '/video_01.mp4'); note.push('วิดีโอ ✓'); } catch (e) { note.push('วิดีโอ ✗ ' + e.message + ' → เปิดในแท็บใหม่ให้กดบันทึกเอง'); window.open(vid, '_blank'); } }
+      else note.push('ไม่พบวิดีโอ (สินค้านี้อาจไม่มีวิดีโอ)');
       t.textContent = '⬇️ ' + note.join(' · '); setTimeout(() => t.remove(), 6000);
     }
-    // รับงานเฉพาะแท็บที่เพิ่งเปิดหลังกดปุ่ม (และเป็นสินค้าตัวเดียวกัน) · แท็บสินค้าเก่าที่เปิดค้างไว้ไม่รับ → ไม่โหลดซ้ำ
-    let urlAt = Date.now(), dlWait = 0; setInterval(() => { if (dlWait || !ids()) return; let q; try { q = JSON.parse(GM_getValue('kgdlAt', '') || 'null'); } catch (e) { q = null; }
+    // รับงานเฉพาะแท็บที่เพิ่งเปิดหลังกดปุ่ม (สินค้าตัวเดียวกัน) · จองงานก่อนโหลด (กันหลายแท็บแย่งกัน) · สินค้าเดิมโหลดแล้วภายใน 2 นาทีไม่โหลดซ้ำ
+    const TAB = Math.random().toString(36).slice(2);
+    let urlAt = Date.now(), dlWait = 0; setInterval(async () => { if (dlWait || !ids()) return; let q; try { q = JSON.parse(GM_getValue('kgdlAt', '') || 'null'); } catch (e) { q = null; }
       if (!q || !q.at || Date.now() - q.at > 60000 || urlAt < q.at - 1000 || (q.item && q.item !== ids().item)) return;
-      dlWait = 1; GM_setValue('kgdlAt', ''); setTimeout(() => dlFirst().finally(() => { dlWait = 0; }), 3000); }, 1000);
+      dlWait = 1; GM_setValue('kgdlClaim', TAB + '|' + q.at); await new Promise(r => setTimeout(r, 400));
+      if (GM_getValue('kgdlClaim', '') !== TAB + '|' + q.at) { dlWait = 0; return; }
+      GM_setValue('kgdlAt', '');
+      let done; try { done = JSON.parse(GM_getValue('kgdlDone', '') || 'null'); } catch (e) { done = null; }
+      if (done && done.item === ids().item && Date.now() - done.at < 120000) { dlWait = 0; return; }
+      GM_setValue('kgdlDone', JSON.stringify({ item: ids().item, at: Date.now() }));
+      setTimeout(() => dlFirst().finally(() => { dlWait = 0; }), 2000); }, 1000);
     // Shopee เปลี่ยนหน้าโดยไม่โหลดใหม่ → เช็กลิงก์ทุก 1 วิ
     let last = ''; setInterval(() => { if (location.href !== last) { if (last) urlAt = Date.now(); last = location.href; const p = document.getElementById('spPanel'); if (p) p.remove(); } if (document.body) ui(); }, 1000);
   }
