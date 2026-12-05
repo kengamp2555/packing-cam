@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Taobao + Momo Cargo → Import Tracker
 // @namespace    import-tracker
-// @version      3.7
+// @version      3.7.1
 // @description  ดึงออเดอร์ Taobao (เลขพัสดุจีน + สินค้า) และสถานะ Momo Cargo ส่งเข้า Import Tracker อัตโนมัติ · อ่านอย่างเดียว ไม่กดยืนยัน/ซื้อ/จ่าย
 // @match        https://buyertrade.taobao.com/trade/itemlist/list_bought_items.htm*
 // @match        https://market.m.taobao.com/app/dinamic/pc-trade-logistics/*
@@ -155,8 +155,12 @@
     const starRows = m => Array.from(m.querySelectorAll('div,span,ul')).filter(e => e.childElementCount === 5 && Array.from(e.children).every(c => c.querySelector('svg') || c.tagName === 'svg' || /star/i.test(c.className && c.className.baseVal !== undefined ? c.className.baseVal : c.className)) && !e.closest('#spRv'));
     const clickStars = (m, n) => { const rows = starRows(m); rows.forEach(r => { const c = r.children[n - 1]; if (c.click) c.click(); else c.dispatchEvent(new MouseEvent('click', { bubbles: true })); }); return rows.length; };
     // ชื่อสินค้า + ตัวเลือก ของกล่องรีวิวแต่ละอัน (อยู่เหนือ textarea)
-    const prodOf = (m, ta) => { let el = ta; for (let i = 0; i < 10 && el && el !== m; i++) { el = el.parentElement; const t = txt(el); const mm = /([^\n]{12,}?)\s*ตัวเลือกสินค้า:\s*([^\n]{1,40}?)(?:\s+คุณภาพ|\s*$)/.exec(t); if (mm) return { name: mm[1].slice(-120).trim(), opt: mm[2].trim() }; } return { name: '', opt: '' }; };
-    const shortName = n => n.replace(/\s*[\(\[].*$/, '').split(/\s+/).slice(0, 6).join(' ').slice(0, 60);
+    // สินค้าของช่องรีวิว = รูปสินค้า (≥40px) ตัวสุดท้ายก่อนช่องนั้น → ข้อความข้างรูป (ชื่อ + "ตัวเลือกสินค้า: …")
+    const thumbOf = (m, ta) => Array.from(m.querySelectorAll('img')).filter(im => !im.closest('#spRv') && im.getBoundingClientRect().width >= 40 && (im.compareDocumentPosition(ta) & Node.DOCUMENT_POSITION_FOLLOWING)).pop() || null;
+    const prodOf = (m, ta) => { const im = thumbOf(m, ta); if (!im) return { name: '', opt: '' }; let box = im.parentElement;
+      for (let i = 0; i < 5 && box && txt(box).length < 8; i++) box = box.parentElement;
+      const t = txt(box).replace(/คุณภาพสินค้า.*$/, ''), mm = /^(.*?)\s*ตัวเลือกสินค้า:\s*(.+)$/.exec(t); return mm ? { name: mm[1].trim().slice(0, 120), opt: mm[2].trim().slice(0, 40) } : { name: t.trim().slice(0, 120), opt: '' }; };
+    const shortName = n => n.replace(/\s*[\(\[].*$/, '').split(/\s+/).slice(0, 10).join(' ').slice(0, 80);
     const MOOD = { 5: 'โดยรวมพอใจมากครับ', 4: 'โดยรวมพอใจครับ', 3: 'โดยรวมพอใช้ได้ครับ', 2: 'โดยรวมยังไม่ค่อยพอใจครับ', 1: 'โดยรวมไม่พอใจครับ' };
     const compose = (notes, p, n) => {
       const parts = notes.split(/[\n,，、]+/).map(x => x.trim()).filter(Boolean);
@@ -174,7 +178,7 @@
       if (on) cb.click(); return on ? 'เอาติ๊ก "แสดงชื่อ" ออกแล้ว' : '';
     };
     // ช่องรีวิวหลัก ("แบ่งปันประสบการณ์…") เท่านั้น · ช่องหัวข้อย่อย (กลิ่นหอม/บรรจุภัณฑ์ ฯลฯ) ไม่แตะ
-    const mainTas = m => { const all = Array.from(m.querySelectorAll('textarea')).filter(t => t.id !== 'spRvN'), mn = all.filter(t => /แบ่งปัน|ประสบการณ์|share/i.test(t.placeholder || '')); return mn.length ? mn : all.slice(-1); };
+    const mainTas = m => { const by = new Map(); Array.from(m.querySelectorAll('textarea')).filter(t => t.id !== 'spRvN' && !t.closest('#spRv')).forEach(t => by.set(thumbOf(m, t) || 'x', t)); return Array.from(by.values()); };
     let stars = 5;
     function inject(m) {
       if (m.querySelector('#spRv')) return;
@@ -182,12 +186,16 @@
       b.style.cssText = 'margin:8px 0 12px;padding:10px 12px;border:2px dashed #ee4d2d;border-radius:10px;background:#fff7f5;font:13px/1.5 sans-serif;color:#222';
       b.innerHTML = '<b style="color:#ee4d2d">⭐ ตัวช่วยรีวิว</b> <span style="color:#666;font-size:12px">เลือกดาว + พิมพ์สั้นๆ ว่าใช้แล้วเป็นยังไง → ระบบเรียบเรียงให้ · ตรวจแก้ แนบรูปที่ถ่ายเอง แล้วกด ยืนยัน เอง</span>' +
         '<div style="display:flex;gap:6px;align-items:center;margin:6px 0;flex-wrap:wrap">ดาวทุกช่อง ' + [5, 4, 3, 2, 1].map(n => '<button type="button" data-n="' + n + '" style="padding:3px 9px;border:1px solid #ee4d2d;border-radius:6px;background:' + (n === 5 ? '#ee4d2d;color:#fff' : '#fff;color:#ee4d2d') + ';cursor:pointer">' + n + '★</button>').join('') + '<span id="spRvS" style="color:#666;font-size:12px"></span></div>' +
-        '<textarea id="spRvN" rows="2" placeholder="เช่น ของตรงปก เสียงดี แพ็คมาดี ส่งไว (คั่นด้วย , หรือขึ้นบรรทัดใหม่)" style="width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #ccc;border-radius:6px;font:13px sans-serif"></textarea>' +
+        '<textarea id="spRvN" rows="2" placeholder=""เช่น ของตรงปก เสียงดี แพ็คมาดี ส่งไว (คั่นด้วย , หรือขึ้นบรรทัดใหม่)" style="width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #ccc;border-radius:6px;font:13px sans-serif"></textarea>' +
         '<div style="display:flex;gap:8px;align-items:center;margin-top:6px"><button type="button" id="spRvGo" style="padding:6px 14px;border:0;border-radius:6px;background:#ee4d2d;color:#fff;font-weight:600;cursor:pointer">✨ เรียบเรียงใส่ช่องรีวิว</button><span id="spRvM" style="font-size:12px;color:#137333"></span></div>';
       const first = m.querySelector('textarea'); let anchor = first; for (let i = 0; i < 12 && anchor.parentElement && anchor.parentElement !== m; i++) anchor = anchor.parentElement;
       (anchor.parentElement === m ? anchor : m.firstElementChild).insertAdjacentElement(anchor.parentElement === m ? 'beforebegin' : 'afterend', b);
       const S = id => b.querySelector('#' + id);
       setTimeout(() => { const h = hideName(m); if (h) S('spRvS').textContent = h; }, 600);
+      // ค่าเริ่มต้น: "ดี" แล้วเรียบเรียงให้เลย (ช่องรีวิวที่ว่างเท่านั้น) · แก้คำแล้วกด ✨ ใหม่ได้
+      S('spRvN').value = GM_getValue('spRvDefault', 'ดี');
+      setTimeout(() => { if (mainTas(m).every(t => !t.value.trim())) S('spRvGo').click(); }, 900);
+      S('spRvN').onchange = () => GM_setValue('spRvDefault', S('spRvN').value.trim() || 'ดี');
       b.querySelectorAll('[data-n]').forEach(x => x.onclick = () => { stars = +x.dataset.n; b.querySelectorAll('[data-n]').forEach(y => { const on = y === x; y.style.background = on ? '#ee4d2d' : '#fff'; y.style.color = on ? '#fff' : '#ee4d2d'; });
         const k = clickStars(m, stars); S('spRvS').textContent = k ? 'ตั้ง ' + stars + ' ดาว ' + k + ' แถวแล้ว – เช็กดาวด้านล่างอีกที' : 'หาแถวดาวไม่เจอ – กดดาวเองนะครับ'; });
       S('spRvGo').onclick = () => {
