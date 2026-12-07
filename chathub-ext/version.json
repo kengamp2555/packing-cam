@@ -1,5 +1,5 @@
 {
-  "version": "0.13.3",
+  "version": "0.13.4",
   "zip": "https://kengamp2555.github.io/packing-cam/chathub-ext/chathub-connector.zip",
-  "notes": "LINE OA: เปิดหน้าแชทของร้านโดยตรง (chat.line.biz/Uf58…)"
+  "notes": "Lazada: ตอบผ่าน Chat Hub แล้วเคลียร์เลขยังไม่อ่านในหน้า Lazada ให้เอง"
 }

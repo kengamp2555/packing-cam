@@ -689,7 +689,12 @@ async function lzSendInPage(sessionId, text, image) {
       data: { buyerId, accountType, accessKey: 'lazada-pc-h5', accessToken: 'lazada-test-secret', sessionId, content, templateId, fromAppKey: 'H5_24813843',
         bizUnique: crypto.randomUUID(), ext: JSON.stringify(templateId === 1 ? { templateId: 1, fromCode: 'sc_seller_default' } : { fromCode: 'sc_seller_default' }), extraAttr: '{}' } });
     const ret = JSON.stringify((r && r.ret) || '');
-    if (/SUCCESS/.test(ret) || (r && r.data && !/FAIL|ERROR/i.test(ret))) return { ok: true };
+    if (/SUCCESS/.test(ret) || (r && r.data && !/FAIL|ERROR/i.test(ret))) {
+      // ตอบแล้ว → ทำเครื่องหมายว่าอ่านแล้ว (ส่งผ่าน API ไม่ได้เปิดห้องในหน้า Lazada เลขแจ้งเตือนยังค้าง)
+      try { await window.lib.mtop.request({ v: '1.0', appKey: '4272', timeout: 15000, H5Request: true, type: 'GET', method: 'GET', api: 'mtop.lazada.im.web.seller.session.read', url: 'mtop.lazada.im.web.seller.session.read', dataType: 'json', valueType: 'original', 'x-i18n-regionID': 'LAZADA_TH',
+        data: { accessKey: 'lazada-pc-h5', accessToken: 'lazada-test-secret', sessionId, timestamp: Date.now(), ext: JSON.stringify({ toUserType: '1', toUserId: String(buyerId) }) } }); } catch (e) { }
+      return { ok: true };
+    }
     return { error: 'Lazada ตอบ: ' + ret.slice(0, 150) };
   } catch (e) { return { error: 'Lazada ไม่รับ: ' + JSON.stringify((e && e.ret) || (e && e.message) || e).slice(0, 150) }; }
 }
@@ -740,7 +745,20 @@ async function lzPollInPage(state) {
     } catch (e) { /* แชทนี้ลองใหม่รอบหน้า */ }
     await new Promise(r => setTimeout(r, 400));
   }
+  // 🔕 ห้องที่ยังขึ้นเลขยังไม่อ่าน แต่ข้อความล่าสุดเป็นของร้านที่ตอบผ่านเว็บ/Chat Hub (ไม่ใช่ข้อความตอบกลับอัตโนมัติ) → ทำเครื่องหมายว่าอ่านแล้ว
+  let marked = 0;
+  for (const sv of sessions.filter(x => x.sessionId && Number((x.sessionData || {}).nonReadNumber) > 0).slice(0, 12)) {
+    try {
+      const sp = String(sv.sessionId).split('#'), buyerId = sp[3] === '1' ? sp[2] : sp[5] === '1' ? sp[4] : ''; if (!buyerId) continue;
+      const r = await req('mtop.im.use.seller.messagebox.queryMessageListBySessionId', Object.assign({ sessionViewId: sv.sessionId, startTime: String(Date.now()), fetchCount: 1, isDownward: false }, base));
+      const td = ((((r.data || {}).result || [])[0] || {}).body || {}).typeData || {}, ex = td.ext || {};
+      if (!td.sendTime || String(td.from) === buyerId || Number(td.fromType) === 1 || ex.fromAppKey !== 'H5_24813843') continue;
+      await req('mtop.lazada.im.web.seller.session.read', { accessKey: base.accessKey, accessToken: base.accessToken, sessionId: sv.sessionId, timestamp: Number(td.sendTime), ext: JSON.stringify({ toUserType: '1', toUserId: buyerId }) });
+      sv.sessionData.nonReadNumber = 0; marked++;
+    } catch (e) { }
+    await new Promise(r => setTimeout(r, 300));
+  }
   items.sort((a, b) => a.at - b.at);
   const threads = sessions.filter(sv => sv.sessionId).map(sv => ({ uid: sv.sessionId, raw: sv }));   // ห้องแชท (สถานะอ่าน ฯลฯ) ให้ Chat Hub แปลงเอง
-  return { items, seen, checked, threads };
+  return { items, seen, checked, threads, marked };
 }
