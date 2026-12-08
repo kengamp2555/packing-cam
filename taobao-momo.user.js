@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Taobao + Momo Cargo → Import Tracker
 // @namespace    import-tracker
-// @version      3.14
+// @version      3.15
 // @description  ดึงออเดอร์ Taobao (เลขพัสดุจีน + สินค้า) และสถานะ Momo Cargo ส่งเข้า Import Tracker อัตโนมัติ · อ่านอย่างเดียว ไม่กดยืนยัน/ซื้อ/จ่าย
 // @match        https://buyertrade.taobao.com/trade/itemlist/list_bought_items.htm*
 // @match        https://market.m.taobao.com/app/dinamic/pc-trade-logistics/*
@@ -14,6 +14,8 @@
 // @match        https://shopee.co.th/*
 // @grant        GM_xmlhttpRequest
 // @grant        GM_download
+// @grant        GM_openInTab
+// @grant        GM_addValueChangeListener
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_registerMenuCommand
@@ -131,6 +133,11 @@
    * ไม่กดซื้อ ไม่ใส่ตะกร้า ไม่ส่งข้อความหาร้าน */
   /* ================= 🛍 หน้าสินค้า Shopee (ร้านไทย): เพิ่มร้าน · อัปเดตราคา ฿ + ลิงก์ · เพิ่มสินค้าใหม่ =================
    * อ่านอย่างเดียว (ชื่อร้าน · ลิงก์ร้าน · โลโก้ · ชื่อ/รูป/ราคาสินค้า) → Import Tracker → ชีต POS · ไม่กดซื้อ ไม่ใส่ตะกร้า ไม่แชทหาร้าน */
+  // ⬇️ คิวงานโหลดรูป+วิดีโอ (หน้ารีวิว → แท็บสินค้า) · ผลลัพธ์แจ้งกลับผ่าน kgdlRes
+  const dlQueue = item => { let q = []; try { q = JSON.parse(GM_getValue('kgdlQ', '[]')) || []; } catch (e) { } q = q.filter(z => Date.now() - z.at < 90000 && z.item !== item); q.push({ at: Date.now(), item }); GM_setValue('kgdlQ', JSON.stringify(q)); };
+  const dlHist = () => { try { return JSON.parse(GM_getValue('kgdlHist', '{}')) || {}; } catch (e) { return {}; } };
+  const dlWaiters = {};
+  try { GM_addValueChangeListener('kgdlRes', (k, o, v) => { let r; try { r = JSON.parse(v || 'null'); } catch (e) { } if (r && dlWaiters[r.item]) { const f = dlWaiters[r.item]; delete dlWaiters[r.item]; f(r); } }); } catch (e) { }
   if (HOST === 'shopee.co.th') { spCapture(); spReviewHelper(); return; }
   /* ⭐ ตัวช่วยรีวิว (หน้าต่าง "ให้คะแนนสินค้า" ใน การซื้อของฉัน): เลือกดาวเอง · พิมพ์ความรู้สึกสั้นๆ → เรียบเรียงเป็นรีวิว · ผู้ใช้ตรวจ/แนบรูปที่ถ่ายเอง แล้วกด "ยืนยัน" เอง
    * ไม่กดยืนยันแทน · ไม่ใส่รูป/วิดีโอของร้าน · ข้อความมาจากที่ผู้ใช้พิมพ์ + ชื่อสินค้า/ตัวเลือกจริงเท่านั้น */
@@ -215,9 +222,17 @@
       // ⬇️ โหลดรูปแรก + วิดีโอแรกของสินค้า: กดที่รูปสินค้า (เปิดหน้าสินค้า) → หน้าสินค้าโหลดให้อัตโนมัติ (ภายใน 60 วิ)
       const dlBox = S('spRvDl'), ths = mainTas(m).map(t => thumbOf(m, t)).filter(Boolean);
       dlBox.innerHTML = ths.map((im, i) => '<button type="button" data-dl="' + i + '" style="margin:2px 6px 2px 0;padding:3px 9px;border:1px solid #2563eb;border-radius:6px;background:#fff;color:#2563eb;cursor:pointer">⬇️ รูป+วิดีโอ: ' + (prodOf(m, mainTas(m)[i]).name || 'สินค้า ' + (i + 1)).slice(0, 28) + '</button>').join('');
-      dlBox.querySelectorAll('[data-dl]').forEach(x => x.onclick = () => { const im = ths[+x.dataset.dl], a = im.closest('a[href]'), mi = a && (/-i\.\d+\.(\d+)/.exec(a.href) || /\/product\/\d+\/(\d+)/.exec(a.href));
-        GM_setValue('kgdlAt', JSON.stringify({ at: Date.now(), item: mi ? mi[1] : '' }));
-        if (a) window.open(a.href, '_blank'); else (im.parentElement || im).click(); x.textContent = '⏳ เปิดหน้าสินค้าแล้ว – กำลังโหลดไฟล์ที่แท็บนั้น'; });
+      // เปิดหน้าสินค้าเป็นแท็บเบื้องหลัง → แท็บนั้นโหลดรูป+วิดีโอแล้วแจ้งกลับ → ปิดแท็บให้เอง
+      const itemOf = i => { const a = ths[i] && ths[i].closest('a[href]'), mi = a && (/-i\.\d+\.(\d+)/.exec(a.href) || /\/product\/\d+\/(\d+)/.exec(a.href)); return { a, item: mi ? mi[1] : '' }; };
+      const startDl = (i, auto) => { const x = dlBox.querySelector('[data-dl="' + i + '"]'), o = itemOf(i); if (!x || x.__busy) return;
+        if (!o.a || !o.item) { if (auto) return; (ths[i].parentElement || ths[i]).click(); x.textContent = '⏳ เปิดหน้าสินค้าแล้ว – กดโหลดที่แท็บนั้น'; return; }
+        x.__busy = 1; dlQueue(o.item);
+        let tab = null; try { tab = GM_openInTab(o.a.href, { active: false, insert: true, setParent: true }); } catch (e) { window.open(o.a.href, '_blank'); }
+        dlWaiters[o.item] = r => { x.__busy = 0; x.textContent = (r.ok ? '✅ ' : '⚠️ ') + r.note.slice(0, 60); x.style.color = r.ok ? '#067647' : '#b42318'; x.style.borderColor = x.style.color; if (tab && tab.close) setTimeout(() => { try { tab.close(); } catch (e) { } }, 1500); };
+        x.textContent = '⏳ กำลังโหลดรูป+วิดีโอ (แท็บเบื้องหลัง)…'; };
+      dlBox.querySelectorAll('[data-dl]').forEach(x => x.onclick = () => startDl(+x.dataset.dl, false));
+      // เปิดหน้าต่างรีวิวแล้วกดให้เอง: ทีละสินค้า ห่างกัน 2.5 วิ · สินค้าที่โหลดไปแล้วภายใน 24 ชม. ข้าม (กดปุ่มเองเพื่อโหลดซ้ำได้)
+      ths.forEach((_, i) => { const o = itemOf(i); if (o.item && dlHist()[o.item] && Date.now() - dlHist()[o.item] < 864e5) { const x = dlBox.querySelector('[data-dl="' + i + '"]'); x.textContent = '✔ โหลดแล้ว (กดเพื่อโหลดซ้ำ): ' + x.textContent.replace(/^⬇️ รูป\+วิดีโอ: /, ''); return; } setTimeout(() => startDl(i, true), 1200 + i * 2500); });
       // ค่าเริ่มต้น: "ดี" แล้วเรียบเรียงให้เลย (ช่องรีวิวที่ว่างเท่านั้น) · แก้คำแล้วกด ✨ ใหม่ได้
       S('spRvN').value = GM_getValue('spRvDefault', 'ดี');
       setTimeout(() => { if (mainTas(m).every(t => !t.value.trim())) S('spRvGo').click(); }, 900);
@@ -417,18 +432,18 @@
       if (vid) { try { await dlOne(vid, folder + '/video_01.mp4'); note.push('วิดีโอ ✓'); } catch (e) { note.push('วิดีโอ ✗ ' + e.message + ' → เปิดในแท็บใหม่ให้กดบันทึกเอง'); window.open(vid, '_blank'); } }
       else note.push('ไม่พบวิดีโอ (สินค้านี้อาจไม่มีวิดีโอ)');
       t.textContent = '⬇️ ' + note.join(' · '); setTimeout(() => t.remove(), 6000);
+      return note.join(' · ');
     }
-    // รับงานเฉพาะแท็บที่เพิ่งเปิดหลังกดปุ่ม (สินค้าตัวเดียวกัน) · จองงานก่อนโหลด (กันหลายแท็บแย่งกัน) · สินค้าเดิมโหลดแล้วภายใน 2 นาทีไม่โหลดซ้ำ
+    // รับงานจากคิว: เฉพาะแท็บที่เพิ่งเปิดหลังสั่ง และเป็นสินค้าตัวเดียวกัน · จองงานก่อนโหลด (กันหลายแท็บแย่งกัน) · เสร็จแล้วแจ้งผลกลับหน้ารีวิว
     const TAB = Math.random().toString(36).slice(2);
-    let urlAt = Date.now(), dlWait = 0; setInterval(async () => { if (dlWait || !ids()) return; let q; try { q = JSON.parse(GM_getValue('kgdlAt', '') || 'null'); } catch (e) { q = null; }
-      if (!q || !q.at || Date.now() - q.at > 60000 || urlAt < q.at - 1000 || (q.item && q.item !== ids().item)) return;
-      dlWait = 1; GM_setValue('kgdlClaim', TAB + '|' + q.at); await new Promise(r => setTimeout(r, 400));
-      if (GM_getValue('kgdlClaim', '') !== TAB + '|' + q.at) { dlWait = 0; return; }
-      GM_setValue('kgdlAt', '');
-      let done; try { done = JSON.parse(GM_getValue('kgdlDone', '') || 'null'); } catch (e) { done = null; }
-      if (done && done.item === ids().item && Date.now() - done.at < 120000) { dlWait = 0; return; }
-      GM_setValue('kgdlDone', JSON.stringify({ item: ids().item, at: Date.now() }));
-      setTimeout(() => dlFirst().finally(() => { dlWait = 0; }), 2000); }, 1000);
+    let urlAt = Date.now(), dlWait = 0; setInterval(async () => { if (dlWait || !ids()) return; const my = ids().item; let q = []; try { q = JSON.parse(GM_getValue('kgdlQ', '[]')) || []; } catch (e) { }
+      const job = q.find(z => z.item === my && Date.now() - z.at < 90000 && urlAt >= z.at - 1000); if (!job) return;
+      dlWait = 1; const tag = TAB + '|' + my + '|' + job.at; GM_setValue('kgdlClaim', tag); await new Promise(r => setTimeout(r, 400));
+      if (GM_getValue('kgdlClaim', '') !== tag) { dlWait = 0; return; }
+      try { q = JSON.parse(GM_getValue('kgdlQ', '[]')) || []; } catch (e) { q = []; } GM_setValue('kgdlQ', JSON.stringify(q.filter(z => z.item !== my)));
+      setTimeout(() => dlFirst().then(note => { const h = dlHist(); h[my] = Date.now(); Object.keys(h).forEach(k => { if (Date.now() - h[k] > 7 * 864e5) delete h[k]; }); GM_setValue('kgdlHist', JSON.stringify(h));
+        GM_setValue('kgdlRes', JSON.stringify({ item: my, at: Date.now(), ok: !/✗|ไม่พบรูป/.test(note), note })); }, e => GM_setValue('kgdlRes', JSON.stringify({ item: my, at: Date.now(), ok: false, note: 'ผิดพลาด ' + e.message })))
+        .finally(() => { dlWait = 0; }), 2000); }, 1000);
     // Shopee เปลี่ยนหน้าโดยไม่โหลดใหม่ → เช็กลิงก์ทุก 1 วิ
     let last = ''; setInterval(() => { if (location.href !== last) { if (last) urlAt = Date.now(); last = location.href; const p = document.getElementById('spPanel'); if (p) p.remove(); } if (document.body) ui(); }, 1000);
   }
