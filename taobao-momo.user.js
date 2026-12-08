@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Taobao + Momo Cargo → Import Tracker
 // @namespace    import-tracker
-// @version      3.15
+// @version      3.16
 // @description  ดึงออเดอร์ Taobao (เลขพัสดุจีน + สินค้า) และสถานะ Momo Cargo ส่งเข้า Import Tracker อัตโนมัติ · อ่านอย่างเดียว ไม่กดยืนยัน/ซื้อ/จ่าย
 // @match        https://buyertrade.taobao.com/trade/itemlist/list_bought_items.htm*
 // @match        https://market.m.taobao.com/app/dinamic/pc-trade-logistics/*
@@ -223,16 +223,28 @@
       const dlBox = S('spRvDl'), ths = mainTas(m).map(t => thumbOf(m, t)).filter(Boolean);
       dlBox.innerHTML = ths.map((im, i) => '<button type="button" data-dl="' + i + '" style="margin:2px 6px 2px 0;padding:3px 9px;border:1px solid #2563eb;border-radius:6px;background:#fff;color:#2563eb;cursor:pointer">⬇️ รูป+วิดีโอ: ' + (prodOf(m, mainTas(m)[i]).name || 'สินค้า ' + (i + 1)).slice(0, 28) + '</button>').join('');
       // เปิดหน้าสินค้าเป็นแท็บเบื้องหลัง → แท็บนั้นโหลดรูป+วิดีโอแล้วแจ้งกลับ → ปิดแท็บให้เอง
-      const itemOf = i => { const a = ths[i] && ths[i].closest('a[href]'), mi = a && (/-i\.\d+\.(\d+)/.exec(a.href) || /\/product\/\d+\/(\d+)/.exec(a.href)); return { a, item: mi ? mi[1] : '' }; };
-      const startDl = (i, auto) => { const x = dlBox.querySelector('[data-dl="' + i + '"]'), o = itemOf(i); if (!x || x.__busy) return;
-        if (!o.a || !o.item) { if (auto) return; (ths[i].parentElement || ths[i]).click(); x.textContent = '⏳ เปิดหน้าสินค้าแล้ว – กดโหลดที่แท็บนั้น'; return; }
-        x.__busy = 1; dlQueue(o.item);
-        let tab = null; try { tab = GM_openInTab(o.a.href, { active: false, insert: true, setParent: true }); } catch (e) { window.open(o.a.href, '_blank'); }
-        dlWaiters[o.item] = r => { x.__busy = 0; x.textContent = (r.ok ? '✅ ' : '⚠️ ') + r.note.slice(0, 60); x.style.color = r.ok ? '#067647' : '#b42318'; x.style.borderColor = x.style.color; if (tab && tab.close) setTimeout(() => { try { tab.close(); } catch (e) { } }, 1500); };
+      // หาลิงก์หน้าสินค้า: รูปสินค้าในหน้าต่างรีวิวไม่ใช่ลิงก์ (Shopee เปิดหน้าใหม่ด้วย window.open) → ดักลิงก์ตอนกดรูปแทนการเปิดจริง
+      const idOf = u => { const mi = /-i\.\d+\.(\d+)/.exec(u) || /\/product\/\d+\/(\d+)/.exec(u); return mi ? mi[1] : ''; };
+      const urlOf = async i => {
+        const a = ths[i] && ths[i].closest('a[href]'); if (a && idOf(a.href)) return a.href;
+        let got = ''; const orig = W.open;
+        W.open = function (u) { got = new URL(String(u || ''), location.href).href; return { closed: false, focus() { }, close() { }, location: {}, document: {} }; };
+        try { (ths[i].closest('[role=button],button') || ths[i].parentElement || ths[i]).click(); } catch (e) { }
+        await new Promise(r => setTimeout(r, 400)); W.open = orig;
+        return idOf(got) ? got : '';
+      };
+      const startDl = async (i, auto) => { const x = dlBox.querySelector('[data-dl="' + i + '"]'); if (!x || x.__busy) return; x.__busy = 1;
+        const url = await urlOf(i), item = idOf(url);
+        if (!item) { x.__busy = 0; x.textContent = '⚠️ หาลิงก์หน้าสินค้าไม่เจอ – กดที่รูปสินค้าเพื่อเปิดหน้าสินค้าเอง'; return; }
+        if (auto && dlHist()[item] && Date.now() - dlHist()[item] < 864e5) { x.__busy = 0; x.textContent = '✔ โหลดแล้ว (กดเพื่อโหลดซ้ำ): ' + x.textContent.replace(/^⬇️ รูป\+วิดีโอ: /, ''); return; }
+        dlQueue(item);
+        let tab = null; try { tab = GM_openInTab(url, { active: false, insert: true, setParent: true }); } catch (e) { window.open(url, '_blank'); }
+        dlWaiters[item] = r => { x.__busy = 0; x.textContent = (r.ok ? '✅ ' : '⚠️ ') + r.note.slice(0, 60); x.style.color = r.ok ? '#067647' : '#b42318'; x.style.borderColor = x.style.color; if (tab && tab.close) setTimeout(() => { try { tab.close(); } catch (e) { } }, 1500); };
+        setTimeout(() => { if (dlWaiters[item]) { x.__busy = 0; x.textContent = '⚠️ รอนานเกิน – ดูที่แท็บสินค้า'; delete dlWaiters[item]; } }, 90000);
         x.textContent = '⏳ กำลังโหลดรูป+วิดีโอ (แท็บเบื้องหลัง)…'; };
       dlBox.querySelectorAll('[data-dl]').forEach(x => x.onclick = () => startDl(+x.dataset.dl, false));
-      // เปิดหน้าต่างรีวิวแล้วกดให้เอง: ทีละสินค้า ห่างกัน 2.5 วิ · สินค้าที่โหลดไปแล้วภายใน 24 ชม. ข้าม (กดปุ่มเองเพื่อโหลดซ้ำได้)
-      ths.forEach((_, i) => { const o = itemOf(i); if (o.item && dlHist()[o.item] && Date.now() - dlHist()[o.item] < 864e5) { const x = dlBox.querySelector('[data-dl="' + i + '"]'); x.textContent = '✔ โหลดแล้ว (กดเพื่อโหลดซ้ำ): ' + x.textContent.replace(/^⬇️ รูป\+วิดีโอ: /, ''); return; } setTimeout(() => startDl(i, true), 1200 + i * 2500); });
+      // เปิดหน้าต่างรีวิวแล้วเริ่มให้เอง: ทีละสินค้า ห่างกัน 2.5 วิ · สินค้าที่โหลดไปแล้วภายใน 24 ชม. ข้าม (กดปุ่มเองเพื่อโหลดซ้ำได้)
+      ths.forEach((_, i) => setTimeout(() => { if (document.contains(dlBox)) startDl(i, true); }, 1500 + i * 2500));
       // ค่าเริ่มต้น: "ดี" แล้วเรียบเรียงให้เลย (ช่องรีวิวที่ว่างเท่านั้น) · แก้คำแล้วกด ✨ ใหม่ได้
       S('spRvN').value = GM_getValue('spRvDefault', 'ดี');
       setTimeout(() => { if (mainTas(m).every(t => !t.value.trim())) S('spRvGo').click(); }, 900);
