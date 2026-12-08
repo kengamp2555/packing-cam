@@ -83,6 +83,12 @@
             <option value="16:9">16:9 แนวนอน</option>
           </select>
         </label>
+        <label>ใช้กับ
+          <select id="pTarget">
+            <option value="flow">Google Flow (Veo 8 วินาที)</option>
+            <option value="other">เครื่องมืออื่น (10 วินาที)</option>
+          </select>
+        </label>
         <label>ภาษา Prompt
           <select id="pLang">
             <option value="en">English (แนะนำ)</option>
@@ -96,6 +102,11 @@
         <button id="pCopy" class="primary">คัดลอก</button>
         <button id="pSave" class="secondary">บันทึก .txt</button>
       </div>
+      <div class="flow-box">
+        <button id="flowSend" class="primary">🎬 ส่งรูป + Prompt ไป Google Flow</button>
+        <label class="check"><input type="checkbox" id="flowAuto" checked> กดเจนวิดีโอให้อัตโนมัติ (ใช้เครดิต Flow)</label>
+        <div id="flowStatus" class="uStatus"></div>
+      </div>
       <div class="hint">แนบรูปสินค้าที่ดาวน์โหลด (<span id="pRef">ภาพที่เลือก</span>) เป็นรูปอ้างอิงในเครื่องมือ AI แบบ image-to-video เพื่อให้สินค้าออกมาเหมือนจริง</div>
     </div>
 
@@ -105,6 +116,7 @@
         <select id="mode">
           <option value="largest">รูปใหญ่สุด + วิดีโอยาวสุด</option>
           <option value="first">รูปแรกสุด + วิดีโอแรกสุด</option>
+          <option value="best">⭐ รูปดีที่สุด 3 รูป (สำหรับทำวิดีโอ)</option>
           <option value="none">ไม่เลือก</option>
         </select>
       </label>
@@ -112,6 +124,7 @@
 
     <div class="toolbar">
       <label><input type="checkbox" id="selectAll"> เลือกทั้งหมด</label>
+      <button id="bestBtn" class="best-btn" title="วิเคราะห์ทุกรูป แล้วเลือก 3 รูปที่เห็นสินค้าชัด พื้นหลังสะอาด ตัวหนังสือน้อย และไม่ซ้ำกัน">⭐ เลือกรูปดีที่สุด</button>
       <label id="smallWrap"><input type="checkbox" id="hideSmall" checked> ซ่อนรูปเล็ก (&lt; 300px)</label>
     </div>
 
@@ -124,6 +137,7 @@
   </div>
 
   <script src="prompt.js"></script>
+  <script src="best.js"></script>
   <script src="coins.js"></script>
   <script src="update-ui.js"></script>
   <script src="popup.js"></script>

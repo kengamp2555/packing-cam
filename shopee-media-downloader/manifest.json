@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Shopee & Taobao Media Downloader",
-  "version": "1.6.1",
-  "description": "ดาวน์โหลดรูปและวิดีโอจากหน้าสินค้า Shopee, Taobao และ Tmall สร้าง Prompt วิดีโอ และเช็คอินรับ Shopee Coins อัตโนมัติ",
+  "version": "1.7.0",
+  "description": "ดาวน์โหลดรูปและวิดีโอจาก Shopee, Taobao, Tmall • เลือกรูปดีที่สุด • ส่งรูป + Prompt ไปเจนวิดีโอใน Google Flow • เช็คอิน Shopee Coins อัตโนมัติ",
   "permissions": [
     "activeTab",
     "scripting",
@@ -13,7 +13,11 @@
   ],
   "host_permissions": [
     "https://shopee.co.th/*",
-    "https://kengamp2555.github.io/*"
+    "https://kengamp2555.github.io/*",
+    "https://*.susercontent.com/*",
+    "https://*.alicdn.com/*",
+    "https://flow.google.com/*",
+    "https://labs.google/*"
   ],
   "icons": {
     "16": "icon16.png",
@@ -31,5 +35,28 @@
   },
   "background": {
     "service_worker": "background.js"
-  }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://flow.google.com/*",
+        "https://labs.google/fx/*"
+      ],
+      "js": [
+        "flow-main.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://flow.google.com/*",
+        "https://labs.google/fx/*"
+      ],
+      "js": [
+        "flow.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
 }

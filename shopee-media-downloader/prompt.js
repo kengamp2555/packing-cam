@@ -59,31 +59,36 @@ function fmt(n) { return Number.isInteger(n) ? `${n}` : n.toFixed(1); }
 
 function buildVideoPrompt(opt) {
   const { title, desc, scenes, style, aspect, lang, refFile, perScene } = opt;
+  const len = Number(opt.length) || 10; // total seconds (Google Flow / Veo = 8)
   const s = STYLES[style][lang];
   const ar = ASPECTS[aspect][lang];
-  const durs = SCENE_DURATIONS[scenes];
+  const durs = SCENE_DURATIONS[scenes].map(x => Math.round(x * len / 10 * 10) / 10);
   const plan = SCENE_PLANS[scenes];
   const shortDesc = (desc || "").replace(/\s+/g, " ").trim().slice(0, 300);
-  const ref = refFile || (lang === "th" ? "รูปสินค้าที่แนบ" : "the attached product photo");
+  const ref = opt.forFlow
+    ? (lang === "th" ? "รูปสินค้าที่แนบเป็น Ingredients ทุกรูป" : "all attached ingredient images")
+    : refFile || (lang === "th" ? "รูปสินค้าที่แนบ" : "the attached product photo");
 
   const T = lang === "th" ? {
     product: `สินค้า: "${title}"`,
     ctx: shortDesc ? `ข้อมูลสินค้า: ${shortDesc}` : "",
-    ref: `ใช้รูปอ้างอิง (${ref}) เป็นสินค้าตัวจริง`,
+    ref: opt.forFlow ? "ใช้รูปที่แนบเป็น Ingredients ทุกรูปเป็นสินค้าตัวจริง (เป็นสินค้าเดียวกันคนละมุม/รสชาติ)" : `ใช้รูปอ้างอิง (${ref}) เป็นสินค้าตัวจริง`,
     format: (n, d) => `วิดีโอโฆษณาสินค้าความยาว ${d} วินาที ${ar} ${n > 1 ? `แบ่ง ${n} ฉาก ตัดต่อเปลี่ยนฉากอย่างลื่นไหล` : "ช็อตเดียวต่อเนื่อง"} ภาพแบบภาพยนตร์ คมชัดสูง กล้องเคลื่อนไหวนุ่มนวล อารมณ์: ${s.mood} ทำให้สินค้าดูน่าสนใจและน่าใช้งาน`,
     sceneLabel: (i, a, b) => `ฉากที่ ${i} (${a}–${b} วินาที):`,
     realism: "ความสมจริงของสินค้า (สำคัญที่สุด): สินค้าต้องเหมือนรูปอ้างอิงทุกประการ — รูปทรง สัดส่วน ขนาด สี วัสดุ โลโก้ ตัวอักษร ลวดลาย และบรรจุภัณฑ์ต้องตรงกับต้นฉบับ ห้ามออกแบบใหม่ ห้ามเพิ่มหรือตัดชิ้นส่วน ห้ามเปลี่ยนสี ขนาดสินค้าเทียบกับมือและสิ่งของรอบข้างต้องสมจริง สินค้าต้องคงรูปเดิมตลอดทั้งวิดีโอ",
     avoid: "หลีกเลี่ยง: สินค้าบิดเบี้ยว ละลาย หรือเปลี่ยนรูปทรง, โลโก้หรือตัวอักษรเพี้ยน, มือหรือนิ้วผิดรูป, สินค้าซ้ำหลายชิ้น, สีเพี้ยน, ภาพกระตุก, ลายน้ำ, ข้อความหรือซับไตเติลที่ไม่ได้สั่ง",
+    textGuard: "ตัวอักษรในวิดีโอ: ห้ามสร้างข้อความ ตัวอักษร คำบรรยาย ซับไตเติล หรือป้ายใดๆ ขึ้นมาใหม่ ตัวอักษรที่ปรากฏได้มีเฉพาะฉลาก/โลโก้ที่พิมพ์อยู่บนสินค้าจริง และต้องสะกดเหมือนรูปอ้างอิงทุกตัว ถ้าไม่แน่ใจให้ถ่ายมุมที่ไม่เห็นตัวอักษร",
     audio: "เสียง: ดนตรีประกอบจังหวะสนุก ทันสมัย ไม่มีเสียงพากย์ (ใส่ข้อความ/ราคาภายหลังตอนตัดต่อ)",
     perHead: (i, n, d) => `===== ฉากที่ ${i}/${n} (${d} วินาที) =====`
   } : {
     product: `Product: "${title}"`,
     ctx: shortDesc ? `Product details (for context): ${shortDesc}` : "",
-    ref: `Use the reference image (${ref}) as the exact product.`,
+    ref: opt.forFlow ? "Use all attached ingredient images as the exact product reference (they show the same product from different angles/flavors)." : `Use the reference image (${ref}) as the exact product.`,
     format: (n, d) => `${d}-second commercial product video, ${ar}, ${n > 1 ? `${n} scenes with smooth cuts/transitions` : "one continuous shot"}, cinematic, high detail, smooth stabilized camera motion. Mood: ${s.mood}. Make the product look attractive, desirable and easy to use.`,
     sceneLabel: (i, a, b) => `Scene ${i} (${a}–${b}s):`,
     realism: "PRODUCT FIDELITY (highest priority): the product must look exactly like the reference image — same shape, proportions, size, colors, materials, logo, printed text, patterns and packaging. Do not redesign, add or remove parts, or change colors. Keep realistic scale relative to hands and surroundings. The product stays consistent and unchanged in every frame.",
     avoid: "Avoid: product deformation, morphing or melting, warped logos or garbled text, extra or distorted fingers, duplicate products, color shifts, flicker, watermarks, unrequested captions or text.",
+    textGuard: "ON-SCREEN TEXT: do not generate any new text, letters, captions, subtitles or signs. The only lettering allowed is the label/logo printed on the real product, spelled exactly as in the reference images; if unsure, keep the label out of focus or turned away rather than inventing letters.",
     audio: "Audio: upbeat modern background music, no voiceover (add text/price later in editing).",
     perHead: (i, n, d) => `===== Scene ${i}/${n} (${d}s) =====`
   };
@@ -96,7 +101,8 @@ function buildVideoPrompt(opt) {
       T.format(1, fmt(durs[i])),
       sceneText(key, lang, s),
       T.realism,
-      T.avoid
+      T.avoid,
+      T.textGuard
     ].join("\n")).join("\n\n");
   }
 
@@ -111,13 +117,15 @@ function buildVideoPrompt(opt) {
     T.ctx,
     T.ref,
     "",
-    T.format(scenes, 10),
+    T.format(scenes, len),
     "",
     ...sceneLines,
     "",
     T.realism,
     "",
     T.avoid,
+    "",
+    T.textGuard,
     "",
     T.audio
   ].filter((l, i, arr) => !(l === "" && arr[i - 1] === "")).filter(l => l !== undefined).join("\n").replace(/\n{3,}/g, "\n\n");

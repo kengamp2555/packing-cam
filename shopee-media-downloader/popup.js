@@ -138,6 +138,12 @@ const vidInfo = (u) => { if (!cache.vid.has(u)) cache.vid.set(u, measureVideo(u)
 // mode: "largest" = largest image + longest video, "first" = first image + first video, "none"
 async function computePick(mode) {
   if (mode === "none") return { images: null, videos: null };
+  if (mode === "best") {
+    const btn = $("download");
+    const best = await pickBestImages(data.images, 3, (d, n) => (btn.textContent = `กำลังวิเคราะห์รูป ${d}/${n}…`));
+    data.bestRank = best;
+    return { images: best, videos: data.videos[0] || null };
+  }
   if (mode === "first") {
     let img = null;
     for (const u of data.images) {
@@ -164,8 +170,10 @@ async function applyMode() {
   btn.disabled = true;
   btn.textContent = "กำลังเลือกไฟล์…";
   const pick = await computePick(mode);
-  selected.images = new Set(pick.images ? [pick.images] : []);
-  selected.videos = new Set(pick.videos ? [pick.videos] : []);
+  if (mode !== "best") data.bestRank = null;
+  const asArr = (x) => (Array.isArray(x) ? x : x ? [x] : []);
+  selected.images = new Set(asArr(pick.images));
+  selected.videos = new Set(asArr(pick.videos));
   $("selectAll").checked = false;
   btn.innerHTML = `ดาวน์โหลดที่เลือก (<span id="selCount">0</span>)`;
   render();
@@ -257,6 +265,13 @@ function render() {
       sync(); updateCount();
     });
     div.append(media, cb, dim);
+    const rank = tab === "images" && data.bestRank ? data.bestRank.indexOf(url) : -1;
+    if (rank >= 0) {
+      const b = document.createElement("div");
+      b.className = "rank";
+      b.textContent = "★" + (rank + 1);
+      div.appendChild(b);
+    }
     div.dataset.url = url;
     sync();
     grid.appendChild(div);
@@ -319,6 +334,8 @@ function promptOptions() {
     scenes: Number($("pScenes").value),
     style: $("pStyle").value,
     aspect: $("pAspect").value,
+    length: $("pTarget").value === "flow" ? 8 : 10,
+    forFlow: $("pTarget").value === "flow",
     lang: $("pLang").value,
     perScene: $("pPerScene").checked,
     refFile
@@ -337,10 +354,11 @@ try {
   if (saved.style) $("pStyle").value = saved.style;
   if (saved.aspect) $("pAspect").value = saved.aspect;
   if (saved.lang) $("pLang").value = saved.lang;
+  if (saved.forFlow === false) $("pTarget").value = "other";
   $("pPerScene").checked = !!saved.perScene;
 } catch {}
 
-["pScenes", "pStyle", "pAspect", "pLang", "pPerScene"].forEach(id =>
+["pScenes", "pStyle", "pAspect", "pLang", "pPerScene", "pTarget"].forEach(id =>
   $(id).addEventListener("change", updatePrompt));
 
 $("pCopy").addEventListener("click", async () => {
@@ -390,3 +408,54 @@ $("download").addEventListener("click", async () => {
 });
 
 scan();
+
+
+// ---------- ⭐ best images button ----------
+$("bestBtn").addEventListener("click", () => {
+  $("mode").value = "best";
+  showTab("images");
+  applyMode();
+});
+
+// ---------- 🎬 Send to Google Flow ----------
+async function imagesForFlow() {
+  let imgs = data.images.filter(u => selected.images.has(u));
+  if (data.bestRank) imgs.sort((a, b) => {
+    const ra = data.bestRank.indexOf(a), rb = data.bestRank.indexOf(b);
+    return (ra < 0 ? 99 : ra) - (rb < 0 ? 99 : rb);
+  });
+  if (!imgs.length) {
+    $("flowStatus").textContent = "ยังไม่ได้เลือกรูป — กำลังเลือกรูปดีที่สุดให้…";
+    imgs = await pickBestImages(data.images, 3);
+    data.bestRank = imgs;
+    imgs.forEach(u => selected.images.add(u));
+  }
+  return imgs.slice(0, 3);
+}
+
+$("flowSend").addEventListener("click", async () => {
+  const btn = $("flowSend");
+  btn.disabled = true;
+  try {
+    if ($("pTarget").value !== "flow") { $("pTarget").value = "flow"; updatePrompt(); }
+    const images = await imagesForFlow();
+    if (!images.length) { $("flowStatus").textContent = "⚠️ ไม่พบรูปสินค้าที่ใช้ได้"; return; }
+    const aspect = $("pAspect").value === "16:9" ? "16:9" : "9:16";
+    $("flowStatus").textContent = `กำลังส่งรูป ${images.length} รูป + prompt ไป Google Flow…`;
+    const res = await chrome.runtime.sendMessage({
+      type: "sendToFlow",
+      images,
+      title: data.title,
+      prompt: $("pOut").value,
+      aspect,
+      autoGenerate: $("flowAuto").checked
+    });
+    $("flowStatus").textContent = res?.ok
+      ? `✅ เปิด Google Flow แล้ว — ดูความคืบหน้าที่แท็บนั้น${$("pAspect").value === "1:1" ? " (Flow ไม่มี 1:1 จึงใช้ 9:16)" : ""}`
+      : "❌ " + (res?.error || "ส่งไม่สำเร็จ");
+  } finally {
+    btn.disabled = false;
+  }
+});
+try { $("flowAuto").checked = localStorage.getItem("flowAuto") !== "0"; } catch {}
+$("flowAuto").addEventListener("change", () => { try { localStorage.setItem("flowAuto", $("flowAuto").checked ? "1" : "0"); } catch {} });

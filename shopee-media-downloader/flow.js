@@ -1,0 +1,201 @@
+// Content script on Google Flow: picks up a job from the extension (images + prompt),
+// opens a new project, sets Video · Ingredients · aspect · x1, uploads the images as
+// ingredients, types the prompt and (optionally) presses "Start generation".
+(() => {
+  if (window.top !== window) return;
+  const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+  const txt = (el) => (el?.innerText || el?.textContent || "").replace(/\s+/g, " ").trim();
+  const visible = (el) => !!(el && el.getClientRects().length);
+
+  // ---------- status overlay ----------
+  let box;
+  function log(msg, kind = "") {
+    if (!box) {
+      box = document.createElement("div");
+      Object.assign(box.style, {
+        position: "fixed", right: "16px", top: "70px", zIndex: 2147483647, width: "330px",
+        background: "#1f2328", color: "#fff", font: "13px/1.5 sans-serif", padding: "10px 12px",
+        borderRadius: "10px", boxShadow: "0 8px 24px rgba(0,0,0,.4)", maxHeight: "60vh", overflow: "auto"
+      });
+      box.innerHTML = '<b style="color:#fb923c">🎬 Shopee · Taobao Downloader → Flow</b><div id="smdLog"></div>';
+      document.body.appendChild(box);
+    }
+    const line = document.createElement("div");
+    line.textContent = msg;
+    if (kind === "err") line.style.color = "#fca5a5";
+    if (kind === "ok") line.style.color = "#86efac";
+    box.querySelector("#smdLog").appendChild(line);
+    console.log("[SMD→Flow]", msg);
+  }
+
+  async function waitFor(fn, timeout = 30000, step = 400) {
+    const end = Date.now() + timeout;
+    while (Date.now() < end) {
+      const v = await fn();
+      if (v) return v;
+      await sleep(step);
+    }
+    return null;
+  }
+
+  const byText = (sel, re) => [...document.querySelectorAll(sel)].find(el => visible(el) && re.test(txt(el)));
+  const promptBox = () => [...document.querySelectorAll('[role="textbox"][contenteditable="true"]')].find(visible);
+  const pickerOpen = () => [...document.querySelectorAll('[aria-label="Asset list"]')].find(visible);
+
+  function dataUrlToFile(img) {
+    const [head, b64] = img.dataUrl.split(",");
+    const bin = atob(b64);
+    const arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    return new File([arr], img.name, { type: img.type || head.slice(5, head.indexOf(";")) });
+  }
+
+  // ---------- steps ----------
+  async function openProject() {
+    if (promptBox()) return true;
+    const btn = await waitFor(() => byText("button", /New project/i) ||
+      document.querySelector('button[aria-label*="New project" i]'), 20000);
+    if (!btn) throw new Error('หาปุ่ม "New project" ไม่เจอ');
+    btn.click();
+    log("สร้างโปรเจกต์ใหม่…");
+    if (!(await waitFor(promptBox, 30000))) throw new Error("เปิดโปรเจกต์ใหม่ไม่สำเร็จ");
+    await sleep(1500);
+    return true;
+  }
+
+  async function setSettings(aspect) {
+    const trigger = await waitFor(() => document.querySelector('[aria-label="Settings trigger"]'), 10000);
+    if (!trigger) { log("⚠️ หาปุ่มตั้งค่าไม่เจอ – ข้ามไป (ตรวจเองว่าเป็น Video · Ingredients)", "err"); return; }
+    trigger.click();
+    await sleep(800);
+    const want = [/^\S*\s*Video$/i, /Ingredients$/i, new RegExp(aspect.replace(":", "\\:") + "$"), /^x1$/i];
+    for (const re of want) {
+      const b = [...document.querySelectorAll('button[role="radio"]')].find(x => visible(x) && re.test(txt(x)));
+      if (!b) { log(`⚠️ ไม่พบตัวเลือก ${re.source}`, "err"); continue; }
+      if (b.getAttribute("aria-checked") !== "true") { b.click(); await sleep(500); }
+    }
+    const t = [...document.querySelectorAll('button[role="radio"][aria-checked="true"]')].filter(visible).map(txt);
+    log("ตั้งค่า: " + t.map(s => s.replace(/^\S+\s/, "")).join(" · "));
+    trigger.click(); // close the settings panel
+    await sleep(500);
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await sleep(400);
+  }
+
+  async function openPicker() {
+    if (pickerOpen()) return true;
+    const add = document.querySelector('[aria-label="Add ingredients to the prompt box"]');
+    if (!add) throw new Error('หาปุ่ม "Add ingredients" ไม่เจอ');
+    add.click();
+    return !!(await waitFor(pickerOpen, 8000));
+  }
+
+  async function uploadImages(images) {
+    await openPicker();
+    const up = await waitFor(() => byText("button", /Upload media/i), 8000);
+    if (!up) throw new Error('หาปุ่ม "Upload media" ไม่เจอ');
+    document.documentElement.dataset.smdBlockFile = "1";
+    up.click();
+    const input = await waitFor(() => document.querySelector('input[type="file"][data-smd-captured]') ||
+      [...document.querySelectorAll('input[type="file"]')].pop(), 5000);
+    document.documentElement.dataset.smdBlockFile = "0";
+    if (!input) throw new Error("หาช่องอัปโหลดไฟล์ไม่เจอ");
+    input.removeAttribute("data-smd-captured");
+    const dt = new DataTransfer();
+    images.forEach(img => dt.items.add(dataUrlToFile(img)));
+    input.files = dt.files;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    log(`อัปโหลดรูป ${images.length} รูป… (รอ Flow ประมวลผล)`);
+
+    // Wait until every uploaded file shows up in the asset list
+    const names = images.map(i => i.name.replace(/\.\w+$/, ""));
+    const ok = await waitFor(async () => {
+      if (!pickerOpen()) await openPicker();
+      const opts = [...document.querySelectorAll('[aria-label="Asset list"] [role="option"]')].map(txt).join(" | ");
+      return names.every(n => opts.includes(n));
+    }, 120000, 1500);
+    if (!ok) throw new Error("อัปโหลดรูปไม่เสร็จภายใน 2 นาที");
+    log("อัปโหลดรูปเสร็จ ✓", "ok");
+  }
+
+  async function addIngredients(images) {
+    let added = 0;
+    for (const img of images) {
+      const base = img.name.replace(/\.\w+$/, "");
+      await openPicker();
+      const opt = await waitFor(() => [...document.querySelectorAll('[aria-label="Asset list"] [role="option"]')]
+        .find(o => txt(o).includes(base)), 10000);
+      if (!opt) { log(`⚠️ ไม่พบ ${img.name} ในรายการ`, "err"); continue; }
+      opt.scrollIntoView({ block: "center" });
+      opt.click();
+      await sleep(700);
+      const addBtn = await waitFor(() => byText("button", /^Add to prompt$/i), 5000);
+      if (!addBtn) { log(`⚠️ ไม่พบปุ่ม "Add to prompt" สำหรับ ${img.name}`, "err"); continue; }
+      addBtn.click();
+      added++;
+      await sleep(1200);
+    }
+    if (pickerOpen()) document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    log(`ใส่รูปเป็น Ingredients ${added}/${images.length} รูป`, added === images.length ? "ok" : "err");
+    return added;
+  }
+
+  async function typePrompt(prompt) {
+    const tb = await waitFor(promptBox, 10000);
+    if (!tb) throw new Error("หาช่องพิมพ์ prompt ไม่เจอ");
+    tb.focus();
+    document.execCommand("selectAll", false, null);
+    document.execCommand("insertText", false, prompt);
+    await sleep(500);
+    if (!txt(tb).includes(prompt.replace(/\s+/g, " ").trim().slice(0, 30))) {
+      // Fallback: paste event
+      const dt = new DataTransfer();
+      dt.setData("text/plain", prompt);
+      tb.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+      await sleep(500);
+    }
+    const ok = txt(tb).includes(prompt.replace(/\s+/g, " ").trim().slice(0, 30));
+    log(ok ? "ใส่ prompt แล้ว ✓" : "⚠️ ใส่ prompt ไม่สำเร็จ – กด Ctrl+V วางเองได้ (คัดลอกไว้ให้แล้ว)", ok ? "ok" : "err");
+    if (!ok) navigator.clipboard?.writeText(prompt).catch(() => {});
+    return ok;
+  }
+
+  async function generate() {
+    const go = await waitFor(() => {
+      const b = document.querySelector('[aria-label="Start generation"]');
+      return b && !b.disabled && b.getAttribute("aria-disabled") !== "true" ? b : null;
+    }, 30000);
+    if (!go) { log('⚠️ ปุ่ม "Start generation" ยังกดไม่ได้ – ตรวจแล้วกดเอง', "err"); return; }
+    go.click();
+    log("🚀 เริ่มเจนวิดีโอแล้ว – รอสักครู่ วิดีโอจะขึ้นในโปรเจกต์นี้", "ok");
+    log("เมื่อได้วิดีโอแล้ว เปิดดูให้ทั่วว่าโลโก้/ตัวอักษรบนสินค้าสะกดถูก ถ้าเพี้ยนให้เจนใหม่");
+  }
+
+  // ---------- run job ----------
+  async function run(job) {
+    log(`งาน: ${job.title || "สินค้า"} · รูป ${job.images.length} รูป`);
+    try {
+      await openProject();
+      await setSettings(job.aspect || "9:16");
+      await uploadImages(job.images);
+      const added = await addIngredients(job.images);
+      const typed = await typePrompt(job.prompt);
+      if (job.autoGenerate && added > 0 && typed) await generate();
+      else log('พร้อมแล้ว — ตรวจรูป + prompt แล้วกดปุ่ม → (Start generation) เอง', "ok");
+    } catch (e) {
+      log("❌ " + e.message + " — ทำต่อเองได้จากจุดนี้", "err");
+    } finally {
+      document.documentElement.dataset.smdBlockFile = "0";
+    }
+  }
+
+  (async () => {
+    const { flowJob } = await chrome.storage.local.get("flowJob");
+    if (!flowJob || Date.now() - flowJob.at > 5 * 60 * 1000) return;
+    await chrome.storage.local.remove("flowJob"); // claim it so other tabs don't repeat it
+    await waitFor(() => document.body, 10000);
+    await sleep(1500);
+    run(flowJob);
+  })();
+})();

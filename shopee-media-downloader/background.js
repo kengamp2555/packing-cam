@@ -143,6 +143,10 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     })();
     return true;
   }
+  if (msg?.type === "sendToFlow") {
+    sendToFlow(msg).then(sendResponse, e => sendResponse({ ok: false, error: String(e?.message || e) }));
+    return true;
+  }
   if (msg?.cmd === "checkUpdate") {
     checkUpdate(true).then(r => sendResponse(r));
     return true;
@@ -152,3 +156,33 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return true;
   }
 });
+
+// ---------- 🎬 Send images + prompt to Google Flow ----------
+// Images are fetched here (host permission → no CORS issue), stored as a job, and flow.js
+// (content script on flow.google.com) picks the job up and drives the page.
+async function blobToDataUrl(blob) {
+  const buf = new Uint8Array(await blob.arrayBuffer());
+  let bin = "";
+  for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+  return `data:${blob.type || "image/jpeg"};base64,${btoa(bin)}`;
+}
+
+async function sendToFlow(msg) {
+  const stamp = Date.now().toString(36);
+  const images = [];
+  for (let i = 0; i < msg.images.length; i++) {
+    const res = await fetch(msg.images[i]);
+    if (!res.ok) throw new Error(`โหลดรูปที่ ${i + 1} ไม่ได้ (HTTP ${res.status})`);
+    const blob = await res.blob();
+    const ext = /png/.test(blob.type) ? "png" : /webp/.test(blob.type) ? "webp" : "jpg";
+    images.push({ name: `product_${stamp}_${i + 1}.${ext}`, type: blob.type || "image/jpeg", dataUrl: await blobToDataUrl(blob) });
+  }
+  await chrome.storage.local.set({
+    flowJob: {
+      at: Date.now(), images, prompt: msg.prompt, aspect: msg.aspect,
+      autoGenerate: !!msg.autoGenerate, title: msg.title || ""
+    }
+  });
+  await chrome.tabs.create({ url: "https://flow.google.com/", active: true });
+  return { ok: true };
+}
