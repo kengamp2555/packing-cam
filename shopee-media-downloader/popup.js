@@ -1,0 +1,392 @@
+// ---------- Runs inside the product page: Shopee / Taobao / Tmall (must be self-contained) ----------
+function scanShopeePage() {
+  const host = location.hostname;
+  const site = /taobao\.com$/.test(host) ? "Taobao" : /tmall\.(com|hk)$/.test(host) ? "Tmall" : "Shopee";
+  const images = new Map(); // key -> full-res url
+  const videos = new Map(); // path -> url
+
+  // Shopee image CDN: down-xx.img.susercontent.com/file/<id>[_tn][@resize...]  or cf.shopee.xx/file/<id>
+  const shopeeImgRe = /https?:\/\/((?:[a-z0-9-]+\.)*(?:susercontent\.com|shopee\.[a-z.]+))\/file\/([A-Za-z0-9_-]+)/gi;
+  // Taobao/Tmall image CDN: img.alicdn.com/imgextra/.../O1CN01xxx_!!123.jpg[_q50.jpg_.webp | _60x60q90.jpg]
+  const aliImgRe = /(?:https?:)?\/\/((?:img|gw|gd\d|g-search\d?|img\d?)\.alicdn\.com)\/((?:imgextra|bao\/uploaded)\/[^"'\s?)\\<>]+?\.(?:jpe?g|png|gif|webp))/gi;
+  // Videos (.mp4) — Shopee: *.vod.susercontent.com, Taobao: cloud.video.taobao.com / *.alicdn.com
+  const vidRe = /(?:https?:)?\/\/[^"'\s\\)<>]+?\.mp4(?:\?[^"'\s\\)<>]*)?/gi;
+  const vidHostRe = site === "Shopee" ? /susercontent|shopee/i : /taobao|alicdn|tmall|alibaba/i;
+
+  const addText = (text) => {
+    if (!text) return;
+    text = text.replace(/\\u002F/gi, "/").replace(/\\\//g, "/").replace(/&amp;/g, "&");
+    if (site === "Shopee") {
+      for (const m of text.matchAll(shopeeImgRe)) {
+        const id = m[2].replace(/_tn$/, "");
+        if (id.length < 16) continue; // skip short non-media paths
+        if (!images.has(id)) images.set(id, `https://${m[1]}/file/${id}`);
+      }
+    } else {
+      for (const m of text.matchAll(aliImgRe)) {
+        const path = m[2];
+        if (/\/tps\/|\/tfs\//.test(path)) continue; // site icons / UI sprites
+        const key = path.split("/").pop();
+        if (!images.has(key)) images.set(key, `https://img.alicdn.com/${path}`);
+      }
+    }
+    for (const m of text.matchAll(vidRe)) {
+      let url = m[0];
+      if (url.startsWith("//")) url = "https:" + url;
+      if (!vidHostRe.test(url)) continue;
+      try {
+        const key = new URL(url).pathname;
+        if (!videos.has(key)) videos.set(key, url);
+      } catch {}
+    }
+  };
+
+  // 1) Elements in DOM order (gallery comes first on product pages)
+  document.querySelectorAll("img, source, video, [style*='background']").forEach(el => {
+    addText([el.currentSrc, el.src, el.getAttribute("srcset"), el.getAttribute("data-src"),
+             el.getAttribute("data-ks-lazyload"), el.getAttribute("poster"), el.getAttribute("style")]
+             .filter(Boolean).join(" "));
+  });
+  // 2) Everything already loaded by the page (catches played videos)
+  performance.getEntriesByType("resource").forEach(e => addText(e.name));
+  // 3) Raw HTML / inline JSON
+  addText(document.documentElement.innerHTML);
+
+  const cleanTitle = document.title
+    .replace(/\s*\|\s*Shopee.*$/i, "")
+    .replace(/\s*[-–|]\s*(淘宝网|淘寶網|tmall\.com天猫|天猫|Tmall).*$/i, "");
+  const h1 = document.querySelector("h1")?.innerText?.trim();
+  const title = (h1 && h1.length > 4 ? h1 : cleanTitle).trim();
+
+  // Product description: find a description heading and take the text after it
+  let desc = "";
+  const heads = [...document.querySelectorAll("h2, h3, div, span")].filter(el =>
+    el.children.length === 0 &&
+    /^(รายละเอียดสินค้า|product description|宝贝详情|商品详情|图文详情|参数信息)$/i.test(el.textContent.trim()));
+  for (const h of heads) {
+    let box = h.parentElement;
+    for (let i = 0; i < 3 && box && box.innerText.trim().length < 40; i++) box = box.parentElement;
+    const text = (box?.innerText || "").replace(h.textContent, "").trim();
+    if (text.length > 20) { desc = text.slice(0, 600); break; }
+  }
+  if (!desc) desc = document.querySelector('meta[name="description"]')?.content || "";
+
+  return { site, title, desc, url: location.href, images: [...images.values()], videos: [...videos.values()] };
+}
+
+// ---------- Popup logic ----------
+const $ = (id) => document.getElementById(id);
+let data = { images: [], videos: [], title: "" };
+let tab = "images";
+const selected = { images: new Set(), videos: new Set() };
+
+function imgExt(url) {
+  const m = /\.(jpe?g|png|gif|webp)$/i.exec(url.split("?")[0]);
+  return m ? m[1].toLowerCase().replace("jpeg", "jpg") : "jpg";
+}
+
+function sanitize(name) {
+  return (name || "shopee")
+    .replace(/[\\/:*?"<>|~\x00-\x1f]/g, "_")
+    .replace(/\s+/g, " ").trim().slice(0, 80)
+    .replace(/[. ]+$/, "") || "shopee";
+}
+
+// Image size: { area, side } (zeros if it fails or takes too long)
+function measureImage(url) {
+  return new Promise(resolve => {
+    const img = new Image();
+    const t = setTimeout(() => resolve({ area: 0, side: 0 }), 10000);
+    img.onload = () => {
+      clearTimeout(t);
+      resolve({ area: img.naturalWidth * img.naturalHeight,
+                side: Math.max(img.naturalWidth, img.naturalHeight) });
+    };
+    img.onerror = () => { clearTimeout(t); resolve({ area: 0, side: 0 }); };
+    img.src = url;
+  });
+}
+
+// Video duration in seconds (0 if it fails or takes too long)
+function measureVideo(url) {
+  return new Promise(resolve => {
+    const v = document.createElement("video");
+    const t = setTimeout(() => { v.src = ""; resolve(0); }, 15000);
+    v.preload = "metadata";
+    v.muted = true;
+    v.onloadedmetadata = () => {
+      clearTimeout(t);
+      resolve(isFinite(v.duration) ? v.duration : 0);
+      v.src = "";
+    };
+    v.onerror = () => { clearTimeout(t); resolve(0); };
+    v.src = url;
+  });
+}
+
+function pickMax(list, scores) {
+  let best = null, max = -1;
+  list.forEach((u, i) => { if (scores[i] > max) { max = scores[i]; best = u; } });
+  return best;
+}
+
+// Measurements are cached so switching modes doesn't reload files
+const cache = { img: new Map(), vid: new Map() };
+const imgInfo = (u) => { if (!cache.img.has(u)) cache.img.set(u, measureImage(u)); return cache.img.get(u); };
+const vidInfo = (u) => { if (!cache.vid.has(u)) cache.vid.set(u, measureVideo(u)); return cache.vid.get(u); };
+
+// mode: "largest" = largest image + longest video, "first" = first image + first video, "none"
+async function computePick(mode) {
+  if (mode === "none") return { images: null, videos: null };
+  if (mode === "first") {
+    let img = null;
+    for (const u of data.images) {
+      const info = await imgInfo(u);
+      // skip icons/logos when "hide small" is on
+      if (!$("hideSmall").checked || info.side >= 300) { img = u; break; }
+    }
+    return { images: img, videos: data.videos[0] || null };
+  }
+  const [imgs, durs] = await Promise.all([
+    Promise.all(data.images.map(imgInfo)),
+    Promise.all(data.videos.map(vidInfo))
+  ]);
+  return {
+    images: pickMax(data.images, imgs.map(i => i.area)),
+    videos: pickMax(data.videos, durs)
+  };
+}
+
+async function applyMode() {
+  const mode = $("mode").value;
+  try { localStorage.setItem("pickMode", mode); } catch {}
+  const btn = $("download");
+  btn.disabled = true;
+  btn.textContent = "กำลังเลือกไฟล์…";
+  const pick = await computePick(mode);
+  selected.images = new Set(pick.images ? [pick.images] : []);
+  selected.videos = new Set(pick.videos ? [pick.videos] : []);
+  $("selectAll").checked = false;
+  btn.innerHTML = `ดาวน์โหลดที่เลือก (<span id="selCount">0</span>)`;
+  render();
+}
+
+async function scan() {
+  $("status").hidden = false;
+  $("main").hidden = true;
+  $("status").textContent = "กำลังสแกนหน้านี้…";
+
+  const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!activeTab?.url || !/(shopee\.|taobao\.com|tmall\.(com|hk))/i.test(new URL(activeTab.url).hostname)) {
+    $("status").textContent = "กรุณาเปิดหน้าสินค้าใน Shopee, Taobao หรือ Tmall ก่อน แล้วกดไอคอนส่วนขยายอีกครั้ง\n\nหรือกด 🪙 Coins ด้านบน เพื่อตั้งค่าเช็คอินรับเหรียญอัตโนมัติ";
+    return;
+  }
+  try {
+    const [res] = await chrome.scripting.executeScript({
+      target: { tabId: activeTab.id }, func: scanShopeePage
+    });
+    data = res.result;
+  } catch (e) {
+    $("status").textContent = "สแกนไม่สำเร็จ: " + e.message;
+    return;
+  }
+  cache.img.clear();
+  cache.vid.clear();
+  $("status").textContent = `พบรูป ${data.images.length} รูป, วิดีโอ ${data.videos.length} คลิป — กำลังเลือกไฟล์…`;
+  await applyMode();
+  $("title").textContent = data.title;
+  $("imgCount").textContent = data.images.length;
+  $("vidCount").textContent = data.videos.length;
+  if ($("coinsPanel").hidden) {
+    $("status").hidden = true;
+    $("main").hidden = false;
+  }
+  render();
+  if (!$("promptPanel").hidden) updatePrompt();
+}
+
+function render() {
+  const grid = $("grid");
+  grid.innerHTML = "";
+  const list = data[tab];
+  $("smallWrap").style.visibility = tab === "images" ? "visible" : "hidden";
+
+  if (!list.length) {
+    grid.innerHTML = `<div class="empty">${tab === "videos"
+      ? "ไม่พบวิดีโอ — ลองกดเล่นวิดีโอในหน้าสินค้าก่อน แล้วกด “สแกนใหม่”"
+      : "ไม่พบรูปภาพ"}</div>`;
+  }
+
+  list.forEach(url => {
+    const div = document.createElement("div");
+    div.className = "item";
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    const dim = document.createElement("div");
+    dim.className = "dim";
+
+    let media;
+    if (tab === "images") {
+      media = document.createElement("img");
+      media.loading = "lazy";
+      media.src = url;
+      media.onload = () => {
+        dim.textContent = `${media.naturalWidth}×${media.naturalHeight}`;
+        div.dataset.small = Math.max(media.naturalWidth, media.naturalHeight) < 300 ? "1" : "";
+        applySmallFilter(div);
+      };
+    } else {
+      media = document.createElement("video");
+      media.src = url;
+      media.muted = true;
+      media.preload = "metadata";
+      media.onloadedmetadata = () => {
+        dim.textContent = `${Math.round(media.duration)} วินาที`;
+      };
+      div.addEventListener("mouseenter", () => media.play().catch(() => {}));
+      div.addEventListener("mouseleave", () => media.pause());
+    }
+
+    const sync = () => {
+      const on = selected[tab].has(url);
+      cb.checked = on;
+      div.classList.toggle("selected", on);
+    };
+    div.addEventListener("click", () => {
+      selected[tab].has(url) ? selected[tab].delete(url) : selected[tab].add(url);
+      sync(); updateCount();
+    });
+    div.append(media, cb, dim);
+    div.dataset.url = url;
+    sync();
+    grid.appendChild(div);
+  });
+  updateCount();
+}
+
+function applySmallFilter(div) {
+  const hide = $("hideSmall").checked && div.dataset.small === "1";
+  div.classList.toggle("hidden", hide);
+  if (hide) selected.images.delete(div.dataset.url);
+  else if ($("selectAll").checked && div.dataset.small === "1") selected.images.add(div.dataset.url);
+  div.classList.toggle("selected", selected.images.has(div.dataset.url));
+  div.querySelector("input").checked = selected.images.has(div.dataset.url);
+  updateCount();
+}
+
+function updateCount() {
+  const n = selected.images.size + selected.videos.size;
+  $("selCount").textContent = n;
+  $("download").disabled = n === 0;
+}
+
+$("hideSmall").addEventListener("change", () => {
+  if (tab === "images") document.querySelectorAll(".item").forEach(applySmallFilter);
+});
+
+$("selectAll").addEventListener("change", (e) => {
+  const visible = [...document.querySelectorAll(".item:not(.hidden)")].map(d => d.dataset.url);
+  selected[tab] = e.target.checked ? new Set(visible) : new Set();
+  render();
+});
+
+document.querySelectorAll(".tabs button").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".tabs button").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    showTab(btn.dataset.tab);
+  });
+});
+
+function showTab(name) {
+  document.querySelectorAll(".tabs button").forEach(b =>
+    b.classList.toggle("active", b.dataset.tab === name));
+  const isPrompt = name === "prompt";
+  $("promptPanel").hidden = !isPrompt;
+  $("mediaPanel").hidden = isPrompt;
+  if (isPrompt) { updatePrompt(); return; }
+  tab = name;
+  render();
+}
+
+// ---------- Video prompt ----------
+let refFile = ""; // filename of the reference image from the last download
+
+function promptOptions() {
+  return {
+    title: data.title,
+    desc: data.desc,
+    scenes: Number($("pScenes").value),
+    style: $("pStyle").value,
+    aspect: $("pAspect").value,
+    lang: $("pLang").value,
+    perScene: $("pPerScene").checked,
+    refFile
+  };
+}
+
+function updatePrompt() {
+  $("pOut").value = buildVideoPrompt(promptOptions());
+  $("pRef").textContent = refFile || "รูปที่ใหญ่หรือชัดที่สุด";
+  try { localStorage.setItem("promptOpts", JSON.stringify(promptOptions())); } catch {}
+}
+
+try {
+  const saved = JSON.parse(localStorage.getItem("promptOpts") || "{}");
+  if (saved.scenes) $("pScenes").value = String(saved.scenes);
+  if (saved.style) $("pStyle").value = saved.style;
+  if (saved.aspect) $("pAspect").value = saved.aspect;
+  if (saved.lang) $("pLang").value = saved.lang;
+  $("pPerScene").checked = !!saved.perScene;
+} catch {}
+
+["pScenes", "pStyle", "pAspect", "pLang", "pPerScene"].forEach(id =>
+  $(id).addEventListener("change", updatePrompt));
+
+$("pCopy").addEventListener("click", async () => {
+  await navigator.clipboard.writeText($("pOut").value);
+  $("pCopy").textContent = "คัดลอกแล้ว ✓";
+  setTimeout(() => ($("pCopy").textContent = "คัดลอก"), 1500);
+});
+
+$("pSave").addEventListener("click", async () => {
+  const folder = (data.site || "Shopee") + "/" + sanitize(data.title);
+  const url = "data:text/plain;charset=utf-8," + encodeURIComponent("﻿" + $("pOut").value);
+  const scenes = $("pScenes").value;
+  await chrome.runtime.sendMessage({
+    type: "download",
+    items: [{ url, filename: `${folder}/prompt_video_10s_${scenes}scenes.txt` }]
+  });
+  $("pSave").textContent = "บันทึกแล้ว ✓";
+  setTimeout(() => ($("pSave").textContent = "บันทึก .txt"), 1500);
+});
+
+$("scan").addEventListener("click", scan);
+try { $("mode").value = localStorage.getItem("pickMode") || "largest"; } catch {}
+$("mode").addEventListener("change", applyMode);
+
+$("download").addEventListener("click", async () => {
+  const folder = (data.site || "Shopee") + "/" + sanitize(data.title);
+  const items = [];
+  data.images.filter(u => selected.images.has(u)).forEach((url, i) =>
+    items.push({ url, filename: `${folder}/image_${String(i + 1).padStart(2, "0")}.${imgExt(url)}` }));
+  data.videos.filter(u => selected.videos.has(u)).forEach((url, i) =>
+    items.push({ url, filename: `${folder}/video_${String(i + 1).padStart(2, "0")}.mp4` }));
+
+  const btn = $("download");
+  btn.disabled = true;
+  btn.textContent = `กำลังดาวน์โหลด ${items.length} ไฟล์…`;
+  const res = await chrome.runtime.sendMessage({ type: "download", items });
+  btn.innerHTML = `เสร็จแล้ว ✓ ${res.ok} ไฟล์${res.fail ? ` (ล้มเหลว ${res.fail})` : ""}`;
+  setTimeout(() => {
+    btn.innerHTML = `ดาวน์โหลดที่เลือก (<span id="selCount">0</span>)`;
+    updateCount();
+  }, 2500);
+
+  // After downloading, jump to the video prompt using the first downloaded image as reference
+  const firstImg = items.find(it => /\/image_\d+\./.test(it.filename));
+  refFile = firstImg ? firstImg.filename.split("/").pop() : "";
+  setTimeout(() => showTab("prompt"), 800);
+});
+
+scan();

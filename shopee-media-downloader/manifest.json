@@ -1,0 +1,35 @@
+{
+  "manifest_version": 3,
+  "name": "Shopee & Taobao Media Downloader",
+  "version": "1.6.1",
+  "description": "ดาวน์โหลดรูปและวิดีโอจากหน้าสินค้า Shopee, Taobao และ Tmall สร้าง Prompt วิดีโอ และเช็คอินรับ Shopee Coins อัตโนมัติ",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "downloads",
+    "alarms",
+    "notifications",
+    "storage"
+  ],
+  "host_permissions": [
+    "https://shopee.co.th/*",
+    "https://kengamp2555.github.io/*"
+  ],
+  "icons": {
+    "16": "icon16.png",
+    "48": "icon48.png",
+    "128": "icon128.png"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Shopee & Taobao Media Downloader",
+    "default_icon": {
+      "16": "icon16.png",
+      "48": "icon48.png",
+      "128": "icon128.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js"
+  }
+}

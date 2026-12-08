@@ -1,0 +1,154 @@
+importScripts("checkin.js", "update.js");
+
+const COINS_URL = "https://shopee.co.th/shopee-coins";
+const DEFAULT_SETTINGS = { enabled: true, times: ["08:00", "13:00", "20:00"], notifyAlready: true };
+
+// ---------- Settings / storage helpers ----------
+async function getSettings() {
+  const { settings } = await chrome.storage.local.get("settings");
+  return { ...DEFAULT_SETTINGS, ...(settings || {}) };
+}
+const todayKey = () => new Date().toLocaleDateString("sv-SE"); // YYYY-MM-DD local time
+
+// ---------- Scheduler: check every 5 minutes which time slots are due ----------
+function ensureAlarm() {
+  chrome.alarms.create("checkin-tick", { delayInMinutes: 0.5, periodInMinutes: 5 });
+}
+chrome.runtime.onInstalled.addListener(ensureAlarm);
+chrome.runtime.onStartup.addListener(ensureAlarm);
+chrome.alarms.get("checkin-tick").then(a => { if (!a) ensureAlarm(); });
+// alarm ทุก 5 นาทีเรียก checkUpdate() ด้วย แต่จะเช็กจริงทุก 6 ชม.
+chrome.alarms.onAlarm.addListener(a => {
+  if (a.name === "checkin-tick") { tick(); checkUpdate(); }
+});
+
+async function tick() {
+  const s = await getSettings();
+  if (!s.enabled) return;
+  const now = new Date();
+  const mins = now.getHours() * 60 + now.getMinutes();
+  let { doneSlots = {} } = await chrome.storage.local.get("doneSlots");
+  const due = s.times
+    .map((t, i) => {
+      const [h, m] = t.split(":").map(Number);
+      return { at: h * 60 + m, key: `${todayKey()}#${i}#${t}` };
+    })
+    .filter(x => x.at <= mins && !doneSlots[x.key]);
+  if (!due.length) return;
+
+  // Browser opened late → one check covers all missed slots
+  for (const k of Object.keys(doneSlots)) if (!k.startsWith(todayKey())) delete doneSlots[k];
+  due.forEach(x => (doneSlots[x.key] = true));
+  await chrome.storage.local.set({ doneSlots });
+  await runCheckin("auto");
+}
+
+// ---------- Check-in run ----------
+let running = null;
+
+function waitForTabLoad(tabId, timeout = 45000) {
+  return new Promise(resolve => {
+    const done = () => { clearTimeout(t); chrome.tabs.onUpdated.removeListener(fn); resolve(); };
+    const fn = (id, info) => { if (id === tabId && info.status === "complete") done(); };
+    const t = setTimeout(done, timeout);
+    chrome.tabs.onUpdated.addListener(fn);
+  });
+}
+
+async function runCheckin(source) {
+  if (running) return running;
+  running = (async () => {
+    let tab, result;
+    try {
+      tab = await chrome.tabs.create({ url: COINS_URL, active: false });
+      await waitForTabLoad(tab.id);
+      const t = await chrome.tabs.get(tab.id);
+      if (/\/buyer\/login/.test(t.url || "")) {
+        result = { status: "login" };
+      } else {
+        const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: checkinInPage });
+        result = res?.result || { status: "error" };
+      }
+    } catch (e) {
+      result = { status: "error", error: String(e?.message || e) };
+    } finally {
+      if (tab) setTimeout(() => chrome.tabs.remove(tab.id).catch(() => {}), 3000);
+    }
+    await report(result, source);
+    return result;
+  })();
+  try { return await running; } finally { running = null; }
+}
+
+const TITLES = {
+  claimed: "✅ รับ Shopee Coins แล้ว",
+  already: "ℹ️ วันนี้รับ Coins ไปแล้ว",
+  login: "⚠️ ต้องล็อกอิน Shopee",
+  notfound: "⚠️ ไม่พบปุ่มเช็คอิน",
+  error: "❌ เช็คอินไม่สำเร็จ"
+};
+
+function resultText(r) {
+  const bal = r.after ?? r.before;
+  switch (r.status) {
+    case "claimed": {
+      const gain = r.after != null && r.before != null ? ` +${(r.after - r.before).toFixed(2)}` : "";
+      return `กดรับเหรียญสำเร็จ${gain}${bal != null ? ` • ยอดเหรียญ ${bal}` : ""}`;
+    }
+    case "already": return `วันนี้รับไปแล้ว${bal != null ? ` • ยอดเหรียญ ${bal}` : ""}`;
+    case "login": return "Shopee ขอให้ล็อกอินก่อน เข้าสู่ระบบใน Chrome แล้วรอบถัดไปจะเช็คให้";
+    case "notfound": return "หาปุ่มเช็คอินในหน้า Shopee Coins ไม่เจอ (หน้าเว็บอาจเปลี่ยน)";
+    default: return r.error
+      ? "เปิดหน้า Shopee Coins ไม่สำเร็จ (อินเทอร์เน็ตหลุดหรือหน้าเว็บโหลดไม่ขึ้น) จะลองใหม่รอบถัดไป"
+      : "กดปุ่มแล้วแต่ยังไม่เห็นว่ารับสำเร็จ ลองเปิดหน้า Shopee Coins ดูเอง";
+  }
+}
+
+async function report(r, source) {
+  const text = resultText(r);
+  const entry = { time: new Date().toLocaleString("th-TH", { hour12: false }), status: r.status, text, source };
+  const { log = [] } = await chrome.storage.local.get("log");
+  log.unshift(entry);
+  await chrome.storage.local.set({ log: log.slice(0, 50), lastResult: entry });
+
+  const s = await getSettings();
+  if (r.status === "already" && !s.notifyAlready && source === "auto") return;
+  chrome.notifications.create({
+    type: "basic",
+    iconUrl: "icon128.png",
+    title: TITLES[r.status] || "Shopee Coins",
+    message: text,
+    priority: 1
+  });
+}
+
+// ---------- Messages from the popup ----------
+chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+  if (msg?.type === "download") {
+    (async () => {
+      let ok = 0, fail = 0;
+      for (const item of msg.items) {
+        try {
+          await chrome.downloads.download({
+            url: item.url, filename: item.filename, conflictAction: "uniquify", saveAs: false
+          });
+          ok++;
+        } catch (e) {
+          console.warn("Download failed", item.url, e);
+          fail++;
+        }
+        await new Promise(r => setTimeout(r, 150)); // be gentle with the CDN
+      }
+      sendResponse({ ok, fail });
+    })();
+    return true;
+  }
+  if (msg?.cmd === "checkUpdate") {
+    checkUpdate(true).then(r => sendResponse(r));
+    return true;
+  }
+  if (msg?.type === "checkinNow") {
+    runCheckin("manual").then(r => sendResponse({ ...r, text: resultText(r) }));
+    return true;
+  }
+});

@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <div class="brand">Shopee · Taobao Downloader <span id="hdrVer" class="ver-tag"></span></div>
+    <div class="hbtns">
+      <button id="coinsBtn" class="ghost">🪙 Coins</button>
+      <button id="scan" class="ghost">สแกนใหม่</button>
+    </div>
+  </header>
+
+  <div id="updateBanner" class="update-banner" hidden>
+    <div><b>🔔 มีเวอร์ชันใหม่ <span id="uLatest"></span></b> <span class="muted">(ตอนนี้ v<span id="uCurrent"></span>)</span></div>
+    <div id="uNotes" class="notes"></div>
+    <div class="steps">วิธีอัปเดต:<br>① ดาวน์โหลด → แตก zip ทับโฟลเดอร์เดิม<br>② ไปที่ chrome://extensions → กด 🔄 ที่ส่วนเสริมนี้</div>
+    <a id="uDownload" class="primary btnlink" target="_blank">⬇ ดาวน์โหลด</a>
+  </div>
+
+  <div id="coinsPanel" class="coins" hidden>
+    <div class="coins-head">
+      <b>เช็คอิน Shopee Coins อัตโนมัติ</b>
+      <button id="coinsBack" class="link">← กลับ</button>
+    </div>
+    <label class="check"><input type="checkbox" id="cEnabled"> เปิดใช้งาน (เช็ควันละ 3 รอบ)</label>
+    <div class="times">
+      <label>รอบ 1 <input type="time" id="cT0"></label>
+      <label>รอบ 2 <input type="time" id="cT1"></label>
+      <label>รอบ 3 <input type="time" id="cT2"></label>
+    </div>
+    <label class="check"><input type="checkbox" id="cNotifyAlready"> แจ้งเตือนด้วยเมื่อพบว่ารับไปแล้ว</label>
+    <button id="cNow" class="primary">เช็คอินตอนนี้</button>
+    <div class="last" id="cLast">ยังไม่เคยเช็คอิน</div>
+    <div class="sub">ประวัติล่าสุด</div>
+    <ul id="cLog" class="log"></ul>
+    <div class="hint">Chrome ต้องเปิดอยู่ถึงจะเช็คได้ ถ้าปิดไว้ตอนถึงเวลา จะเช็คย้อนให้ 1 ครั้งเมื่อเปิด Chrome ครั้งถัดไป</div>
+
+    <div class="section">
+      <b>อัปเดตส่วนเสริม</b>
+      <div class="ver">เวอร์ชันที่ใช้อยู่: v<span id="uMine"></span></div>
+      <button id="uCheck" class="secondary wide">เช็คอัปเดตตอนนี้</button>
+      <div id="uStatus" class="uStatus"></div>
+    </div>
+  </div>
+
+  <div id="status" class="status">กำลังสแกนหน้านี้…</div>
+
+  <div id="main" hidden>
+    <div id="title" class="title"></div>
+
+    <nav class="tabs">
+      <button data-tab="images" class="active">รูปภาพ (<span id="imgCount">0</span>)</button>
+      <button data-tab="videos">วิดีโอ (<span id="vidCount">0</span>)</button>
+      <button data-tab="prompt">Prompt วิดีโอ</button>
+    </nav>
+
+    <div id="promptPanel" class="prompt-panel" hidden>
+      <div class="form">
+        <label>จำนวนฉาก
+          <select id="pScenes">
+            <option value="1">1 ฉาก (ช็อตเดียว)</option>
+            <option value="2">2 ฉาก</option>
+            <option value="3" selected>3 ฉาก</option>
+            <option value="4">4 ฉาก</option>
+            <option value="5">5 ฉาก</option>
+          </select>
+        </label>
+        <label>สไตล์
+          <select id="pStyle">
+            <option value="studio">สตูดิโอ เรียบหรู</option>
+            <option value="home">ไลฟ์สไตล์ในบ้าน</option>
+            <option value="outdoor">กลางแจ้ง</option>
+            <option value="luxury">หรูหรา โทนเข้ม</option>
+          </select>
+        </label>
+        <label>สัดส่วนภาพ
+          <select id="pAspect">
+            <option value="9:16">9:16 แนวตั้ง</option>
+            <option value="1:1">1:1 จัตุรัส</option>
+            <option value="16:9">16:9 แนวนอน</option>
+          </select>
+        </label>
+        <label>ภาษา Prompt
+          <select id="pLang">
+            <option value="en">English (แนะนำ)</option>
+            <option value="th">ไทย</option>
+          </select>
+        </label>
+      </div>
+      <label class="check"><input type="checkbox" id="pPerScene"> แยก prompt ทีละฉาก (สำหรับเครื่องมือที่สร้างได้ทีละคลิป)</label>
+      <textarea id="pOut" spellcheck="false"></textarea>
+      <div class="row">
+        <button id="pCopy" class="primary">คัดลอก</button>
+        <button id="pSave" class="secondary">บันทึก .txt</button>
+      </div>
+      <div class="hint">แนบรูปสินค้าที่ดาวน์โหลด (<span id="pRef">ภาพที่เลือก</span>) เป็นรูปอ้างอิงในเครื่องมือ AI แบบ image-to-video เพื่อให้สินค้าออกมาเหมือนจริง</div>
+    </div>
+
+    <div id="mediaPanel">
+    <div class="toolbar mode">
+      <label>เลือกอัตโนมัติ:
+        <select id="mode">
+          <option value="largest">รูปใหญ่สุด + วิดีโอยาวสุด</option>
+          <option value="first">รูปแรกสุด + วิดีโอแรกสุด</option>
+          <option value="none">ไม่เลือก</option>
+        </select>
+      </label>
+    </div>
+
+    <div class="toolbar">
+      <label><input type="checkbox" id="selectAll"> เลือกทั้งหมด</label>
+      <label id="smallWrap"><input type="checkbox" id="hideSmall" checked> ซ่อนรูปเล็ก (&lt; 300px)</label>
+    </div>
+
+    <div id="grid" class="grid"></div>
+
+    <footer>
+      <button id="download" class="primary">ดาวน์โหลดที่เลือก (<span id="selCount">0</span>)</button>
+    </footer>
+    </div>
+  </div>
+
+  <script src="prompt.js"></script>
+  <script src="coins.js"></script>
+  <script src="update-ui.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

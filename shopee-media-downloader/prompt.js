@@ -1,0 +1,124 @@
+// Builds a 10-second product video prompt for AI video tools
+// (Veo, Kling, Sora, Runway, Hailuo, Pika …) from the scanned product info.
+
+const SCENE_DURATIONS = { 1: [10], 2: [5, 5], 3: [3, 4, 3], 4: [2.5, 2.5, 2.5, 2.5], 5: [2, 2, 2, 2, 2] };
+const SCENE_PLANS = {
+  1: ["single"],
+  2: ["hero", "use"],
+  3: ["hero", "use", "closing"],
+  4: ["hero", "detail", "use", "closing"],
+  5: ["hero", "detail", "use", "benefit", "closing"]
+};
+
+const STYLES = {
+  studio: {
+    en: { set: "against a clean seamless studio backdrop with soft gradient lighting", life: "a minimal, tidy everyday setting", mood: "clean, modern, premium e-commerce" },
+    th: { set: "บนฉากสตูดิโอพื้นหลังเรียบ ไล่เฉดสีนุ่ม แสงนุ่มนวล", life: "บรรยากาศใช้งานจริงที่เรียบง่ายและสะอาดตา", mood: "สะอาด ทันสมัย ดูพรีเมียมแบบโฆษณาอีคอมเมิร์ซ" }
+  },
+  home: {
+    en: { set: "on a tabletop in a bright, modern home interior with natural window light", life: "a cozy, bright modern home", mood: "warm, friendly, lifestyle" },
+    th: { set: "บนโต๊ะในบ้านสไตล์โมเดิร์น สว่าง แสงธรรมชาติจากหน้าต่าง", life: "บ้านที่อบอุ่นและสว่าง", mood: "อบอุ่น เป็นกันเอง แบบไลฟ์สไตล์" }
+  },
+  outdoor: {
+    en: { set: "on a natural surface outdoors with soft golden-hour daylight", life: "a pleasant outdoor environment", mood: "fresh, energetic, active" },
+    th: { set: "บนพื้นผิวธรรมชาติกลางแจ้ง แสงแดดอ่อนช่วงโกลเด้นอาวร์", life: "บรรยากาศกลางแจ้งที่สดชื่น", mood: "สดชื่น มีพลัง กระฉับกระเฉง" }
+  },
+  luxury: {
+    en: { set: "on a dark premium surface with dramatic rim lighting and subtle reflections", life: "an elegant, upscale setting", mood: "luxurious, sleek, high-end" },
+    th: { set: "บนพื้นผิวโทนเข้มหรูหรา แสงขอบ (rim light) ดราม่า มีเงาสะท้อนบางๆ", life: "บรรยากาศหรูหราและมีระดับ", mood: "หรูหรา เรียบเท่ ระดับไฮเอนด์" }
+  }
+};
+
+const ASPECTS = {
+  "9:16": { en: "vertical 9:16 (TikTok / Reels / Shopee Video)", th: "แนวตั้ง 9:16 (TikTok / Reels / Shopee Video)" },
+  "1:1": { en: "square 1:1", th: "สี่เหลี่ยมจัตุรัส 1:1" },
+  "16:9": { en: "horizontal 16:9", th: "แนวนอน 16:9" }
+};
+
+function sceneText(key, lang, s) {
+  const en = {
+    single: `One continuous shot: start medium-wide with the product centered ${s.set}, slowly orbit about 90° around it while gently pushing in, end on a close-up that shows its key details and finish, then settle on a clean hero frame.`,
+    hero: `Hero reveal — the product sits centered ${s.set}. The camera slowly pushes in with a gentle arc while a soft light sweep moves across it, revealing its shape and surface finish.`,
+    detail: `Detail close-up — macro shot gliding slowly along the product, highlighting material texture, edges, buttons, labels and build quality, shallow depth of field.`,
+    use: `In use — a person's hands naturally use the product for its intended purpose in ${s.life}. Smooth tracking shot, natural light, showing how easy and convenient it is to use.`,
+    benefit: `Key benefit — show the product's main function in action, exactly as described in the product details. Smooth dynamic camera move, crisp focus on the product.`,
+    closing: `Closing hero shot — the product back at center ${s.set}, slow turntable rotation, clean composition with empty space at the top for adding a title later.`
+  };
+  const th = {
+    single: `ช็อตเดียวต่อเนื่อง: เริ่มมุมกว้างพอดี สินค้าอยู่กลางเฟรม${s.set} กล้องค่อยๆ หมุนรอบสินค้าประมาณ 90° พร้อมดันเข้าใกล้ จบที่ภาพโคลสอัปเห็นรายละเอียดและผิวสัมผัสของสินค้า แล้วนิ่งที่ภาพสินค้าสวยๆ`,
+    hero: `เปิดตัวสินค้า — สินค้าวางอยู่กลางเฟรม${s.set} กล้องค่อยๆ ดันเข้าเป็นแนวโค้ง มีแสงนุ่มกวาดผ่านตัวสินค้า เผยรูปทรงและผิวสัมผัส`,
+    detail: `โคลสอัปรายละเอียด — ภาพมาโครเลื่อนช้าๆ ไปตามตัวสินค้า เน้นเนื้อวัสดุ ขอบ ปุ่ม ฉลาก และงานประกอบ ฉากหลังเบลอ`,
+    use: `ใช้งานจริง — มือของคนกำลังใช้สินค้าตามวัตถุประสงค์จริงอย่างเป็นธรรมชาติ ใน${s.life} กล้องเคลื่อนตามอย่างนุ่มนวล แสงธรรมชาติ ให้เห็นว่าใช้งานง่ายและสะดวก`,
+    benefit: `จุดเด่น — แสดงฟังก์ชันหลักของสินค้าขณะทำงาน ตรงตามรายละเอียดสินค้า กล้องเคลื่อนไหวแบบมีพลังแต่ลื่นไหล โฟกัสคมชัดที่สินค้า`,
+    closing: `ปิดท้าย — สินค้ากลับมาอยู่กลางเฟรม${s.set} หมุนช้าๆ บนแท่นหมุน จัดองค์ประกอบสะอาดตา เว้นพื้นที่ด้านบนไว้ใส่ข้อความภายหลัง`
+  };
+  return (lang === "th" ? th : en)[key];
+}
+
+function fmt(n) { return Number.isInteger(n) ? `${n}` : n.toFixed(1); }
+
+function buildVideoPrompt(opt) {
+  const { title, desc, scenes, style, aspect, lang, refFile, perScene } = opt;
+  const s = STYLES[style][lang];
+  const ar = ASPECTS[aspect][lang];
+  const durs = SCENE_DURATIONS[scenes];
+  const plan = SCENE_PLANS[scenes];
+  const shortDesc = (desc || "").replace(/\s+/g, " ").trim().slice(0, 300);
+  const ref = refFile || (lang === "th" ? "รูปสินค้าที่แนบ" : "the attached product photo");
+
+  const T = lang === "th" ? {
+    product: `สินค้า: "${title}"`,
+    ctx: shortDesc ? `ข้อมูลสินค้า: ${shortDesc}` : "",
+    ref: `ใช้รูปอ้างอิง (${ref}) เป็นสินค้าตัวจริง`,
+    format: (n, d) => `วิดีโอโฆษณาสินค้าความยาว ${d} วินาที ${ar} ${n > 1 ? `แบ่ง ${n} ฉาก ตัดต่อเปลี่ยนฉากอย่างลื่นไหล` : "ช็อตเดียวต่อเนื่อง"} ภาพแบบภาพยนตร์ คมชัดสูง กล้องเคลื่อนไหวนุ่มนวล อารมณ์: ${s.mood} ทำให้สินค้าดูน่าสนใจและน่าใช้งาน`,
+    sceneLabel: (i, a, b) => `ฉากที่ ${i} (${a}–${b} วินาที):`,
+    realism: "ความสมจริงของสินค้า (สำคัญที่สุด): สินค้าต้องเหมือนรูปอ้างอิงทุกประการ — รูปทรง สัดส่วน ขนาด สี วัสดุ โลโก้ ตัวอักษร ลวดลาย และบรรจุภัณฑ์ต้องตรงกับต้นฉบับ ห้ามออกแบบใหม่ ห้ามเพิ่มหรือตัดชิ้นส่วน ห้ามเปลี่ยนสี ขนาดสินค้าเทียบกับมือและสิ่งของรอบข้างต้องสมจริง สินค้าต้องคงรูปเดิมตลอดทั้งวิดีโอ",
+    avoid: "หลีกเลี่ยง: สินค้าบิดเบี้ยว ละลาย หรือเปลี่ยนรูปทรง, โลโก้หรือตัวอักษรเพี้ยน, มือหรือนิ้วผิดรูป, สินค้าซ้ำหลายชิ้น, สีเพี้ยน, ภาพกระตุก, ลายน้ำ, ข้อความหรือซับไตเติลที่ไม่ได้สั่ง",
+    audio: "เสียง: ดนตรีประกอบจังหวะสนุก ทันสมัย ไม่มีเสียงพากย์ (ใส่ข้อความ/ราคาภายหลังตอนตัดต่อ)",
+    perHead: (i, n, d) => `===== ฉากที่ ${i}/${n} (${d} วินาที) =====`
+  } : {
+    product: `Product: "${title}"`,
+    ctx: shortDesc ? `Product details (for context): ${shortDesc}` : "",
+    ref: `Use the reference image (${ref}) as the exact product.`,
+    format: (n, d) => `${d}-second commercial product video, ${ar}, ${n > 1 ? `${n} scenes with smooth cuts/transitions` : "one continuous shot"}, cinematic, high detail, smooth stabilized camera motion. Mood: ${s.mood}. Make the product look attractive, desirable and easy to use.`,
+    sceneLabel: (i, a, b) => `Scene ${i} (${a}–${b}s):`,
+    realism: "PRODUCT FIDELITY (highest priority): the product must look exactly like the reference image — same shape, proportions, size, colors, materials, logo, printed text, patterns and packaging. Do not redesign, add or remove parts, or change colors. Keep realistic scale relative to hands and surroundings. The product stays consistent and unchanged in every frame.",
+    avoid: "Avoid: product deformation, morphing or melting, warped logos or garbled text, extra or distorted fingers, duplicate products, color shifts, flicker, watermarks, unrequested captions or text.",
+    audio: "Audio: upbeat modern background music, no voiceover (add text/price later in editing).",
+    perHead: (i, n, d) => `===== Scene ${i}/${n} (${d}s) =====`
+  };
+
+  if (perScene && scenes > 1) {
+    return plan.map((key, i) => [
+      T.perHead(i + 1, scenes, fmt(durs[i])),
+      T.product,
+      T.ref,
+      T.format(1, fmt(durs[i])),
+      sceneText(key, lang, s),
+      T.realism,
+      T.avoid
+    ].join("\n")).join("\n\n");
+  }
+
+  let t = 0;
+  const sceneLines = plan.map((key, i) => {
+    const a = fmt(t); t += durs[i];
+    return `${T.sceneLabel(i + 1, a, fmt(t))} ${sceneText(key, lang, s)}`;
+  });
+
+  return [
+    T.product,
+    T.ctx,
+    T.ref,
+    "",
+    T.format(scenes, 10),
+    "",
+    ...sceneLines,
+    "",
+    T.realism,
+    "",
+    T.avoid,
+    "",
+    T.audio
+  ].filter((l, i, arr) => !(l === "" && arr[i - 1] === "")).filter(l => l !== undefined).join("\n").replace(/\n{3,}/g, "\n\n");
+}
