@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Taobao + Momo Cargo → Import Tracker
 // @namespace    import-tracker
-// @version      3.16
+// @version      3.17
 // @description  ดึงออเดอร์ Taobao (เลขพัสดุจีน + สินค้า) และสถานะ Momo Cargo ส่งเข้า Import Tracker อัตโนมัติ · อ่านอย่างเดียว ไม่กดยืนยัน/ซื้อ/จ่าย
 // @match        https://buyertrade.taobao.com/trade/itemlist/list_bought_items.htm*
 // @match        https://market.m.taobao.com/app/dinamic/pc-trade-logistics/*
@@ -184,8 +184,14 @@
     // "แสดงชื่อผู้ใช้ในรีวิว" → เอาติ๊กออก · ดูสถานะจากบรรทัด "ชื่อที่จะแสดง:" (ติ๊ก = ชื่อเต็ม, ไม่ติ๊ก = มี *) แม่นกว่าดูหน้าตากล่อง
     // คืนค่า: 'off' = ไม่ติ๊กอยู่แล้ว/เอาออกสำเร็จ · 'fail' = กดแล้วไม่ออก · '' = ยังไม่เจอช่องนี้ (หน้าต่างยังโหลดไม่ครบ)
     const sleep = ms => new Promise(r => setTimeout(r, ms));
+    // ทุกสินค้าในหน้าต่างมีช่อง "แสดงชื่อ" ของตัวเอง → ทำทีละช่อง (ช่องที่เอาออกแล้วจำไว้ ถ้าผู้ใช้ติ๊กกลับเองจะไม่ยุ่ง)
     const hideName = async m => {
-      const lb = Array.from(m.querySelectorAll('div,span,label')).find(e => !e.children.length && /แสดงชื่อผู้ใช้ในรีวิว/.test(txt(e))); if (!lb) return '';
+      const lbs = Array.from(m.querySelectorAll('div,span,label')).filter(e => !e.children.length && /แสดงชื่อผู้ใช้ในรีวิว/.test(txt(e))); if (!lbs.length) return '';
+      let fail = 0, n = 0;
+      for (const lb of lbs) { if (lb.__hn) { n++; continue; } const r = await hideRow(lb); if (r === 'off') { lb.__hn = 1; n++; } else if (r === 'fail') fail++; }
+      return fail ? 'fail' : n ? 'off' : '';
+    };
+    const hideRow = async lb => {
       let row = lb; for (let i = 0; i < 6 && row.parentElement && !/ชื่อที่จะแสดง/.test(txt(row)); i++) row = row.parentElement;
       for (let i = 0; i < 2 && row.parentElement && !row.querySelector('input[type=checkbox],[role=checkbox],[aria-checked]') && row.getBoundingClientRect().left >= lb.getBoundingClientRect().left - 5; i++) row = row.parentElement;
       const orange = e => { const mm = /rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?/.exec(getComputedStyle(e).backgroundColor || ''); return !!mm && (mm[4] === undefined || +mm[4] > 0.3) && +mm[1] > 200 && +mm[2] < 150 && +mm[3] < 130; };
@@ -218,7 +224,7 @@
       (anchor.parentElement === m ? anchor : m.firstElementChild).insertAdjacentElement(anchor.parentElement === m ? 'beforebegin' : 'afterend', b);
       const S = id => b.querySelector('#' + id);
       // ช่อง "แสดงชื่อ" อยู่ท้ายหน้าต่าง อาจขึ้นช้า → ลองหลายรอบจนเจอ (เอาออกครั้งเดียว ถ้าผู้ใช้ติ๊กกลับเองจะไม่ยุ่ง)
-      [600, 1500, 3000, 6000, 10000].forEach(ms => setTimeout(async () => { if (m.__hn || m.__hnBusy) return; m.__hnBusy = 1; const r = await hideName(m); m.__hnBusy = 0; if (r) S('spRvS').textContent = hideMsg(r); if (r === 'off') m.__hn = 1; }, ms));
+      [600, 1500, 3000, 6000, 10000, 15000].forEach(ms => setTimeout(async () => { if (m.__hnBusy) return; m.__hnBusy = 1; const r = await hideName(m); m.__hnBusy = 0; if (r) S('spRvS').textContent = hideMsg(r); }, ms));
       // ⬇️ โหลดรูปแรก + วิดีโอแรกของสินค้า: กดที่รูปสินค้า (เปิดหน้าสินค้า) → หน้าสินค้าโหลดให้อัตโนมัติ (ภายใน 60 วิ)
       const dlBox = S('spRvDl'), ths = mainTas(m).map(t => thumbOf(m, t)).filter(Boolean);
       dlBox.innerHTML = ths.map((im, i) => '<button type="button" data-dl="' + i + '" style="margin:2px 6px 2px 0;padding:3px 9px;border:1px solid #2563eb;border-radius:6px;background:#fff;color:#2563eb;cursor:pointer">⬇️ รูป+วิดีโอ: ' + (prodOf(m, mainTas(m)[i]).name || 'สินค้า ' + (i + 1)).slice(0, 28) + '</button>').join('');
@@ -253,9 +259,9 @@
         const k = clickStars(m, stars); S('spRvS').textContent = k ? 'ตั้ง ' + stars + ' ดาว ' + k + ' แถวแล้ว – เช็กดาวด้านล่างอีกที' : 'หาแถวดาวไม่เจอ – กดดาวเองนะครับ'; });
       S('spRvGo').onclick = () => {
         const notes = S('spRvN').value.trim(); if (!notes) { S('spRvM').style.color = '#b42318'; S('spRvM').textContent = 'พิมพ์สั้นๆ ก่อนว่าใช้แล้วเป็นยังไง'; return; }
-        const tas = mainTas(m); let k = 0; if (!m.__hn && !m.__hnBusy) { m.__hnBusy = 1; hideName(m).then(r => { m.__hnBusy = 0; if (r) S('spRvS').textContent = hideMsg(r); if (r === 'off') m.__hn = 1; }); }
+        const tas = mainTas(m); let k = 0; if (!m.__hnBusy) { m.__hnBusy = 1; hideName(m).then(r => { m.__hnBusy = 0; if (r) S('spRvS').textContent = hideMsg(r); }); }
         // ช่องหัวข้อย่อย (พื้นผิว/ประสิทธิภาพ/กลิ่น ฯลฯ) ที่ยังว่าง → ใส่ข้อความตัวอย่างสีเทาของ Shopee ให้เป็นตัวหนังสือจริง (แก้ได้)
-        let sub = 0; Array.from(m.querySelectorAll('textarea,input[type=text],input:not([type])')).filter(e => e.id !== 'spRvN' && !e.closest('#spRv') && tas.indexOf(e) < 0 && !e.value.trim() && (e.placeholder || '').trim())
+        let sub = 0; Array.from(m.querySelectorAll('textarea,input[type=text],input:not([type])')).filter(e => e.id !== 'spRvN' && !e.closest('#spRv') && tas.indexOf(e) < 0 && !e.value.trim() && (e.placeholder || '').trim() && !/เขียนรีวิว|แบ่งปัน|write|share/i.test(e.placeholder))
           .forEach(e => { if (e.tagName === 'TEXTAREA') setVal(e, e.placeholder.trim()); else { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, e.placeholder.trim()); e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); } sub++; });
         tas.forEach(ta => { if (ta.value.trim() && !confirm('ช่องรีวิวมีข้อความอยู่แล้ว เขียนทับไหม?\n\n' + ta.value.slice(0, 80))) return; setVal(ta, compose(notes, prodOf(m, ta), stars)); k++; });
         S('spRvM').style.color = '#137333'; S('spRvM').textContent = k ? '✅ ใส่ ' + k + ' ช่องแล้ว' + (sub ? ' + หัวข้อย่อย ' + sub + ' ช่อง' : '') + ' – ตรวจ/แก้ข้อความ แนบรูปที่ถ่ายเอง แล้วกด ยืนยัน' : 'ไม่พบช่องรีวิว';
