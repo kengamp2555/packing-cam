@@ -199,3 +199,76 @@
     run(flowJob);
   })();
 })();
+
+// ======================================================================
+// 📤 Send a finished Flow video to Shopee Video (Seller Centre upload page)
+// A floating button on Flow: open/play the video you want, press the button.
+// ======================================================================
+(() => {
+  if (window.top !== window) return;
+  const visible = (el) => !!(el && el.getClientRects().length);
+
+  function pickVideo() {
+    const vids = [...document.querySelectorAll("video")].filter(v => visible(v) && (v.currentSrc || v.src || v.querySelector("source")));
+    if (!vids.length) return null;
+    // Prefer a playing video, then the biggest one on screen
+    const area = (v) => { const r = v.getBoundingClientRect(); return r.width * r.height; };
+    return vids.find(v => !v.paused && area(v) > 20000) || vids.sort((a, b) => area(b) - area(a))[0];
+  }
+
+  async function blobToDataUrl(blob) {
+    return new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(blob); });
+  }
+
+  async function getVideoDataUrl(v) {
+    const src = v.currentSrc || v.src || v.querySelector("source")?.src;
+    try {
+      const r = await fetch(src, { credentials: "include" });
+      if (r.ok) {
+        const b = await r.blob();
+        if (b.size > 10000) return blobToDataUrl(b.type ? b : new Blob([b], { type: "video/mp4" }));
+      }
+    } catch (e) { /* CORS → let the background worker fetch it */ }
+    const res = await chrome.runtime.sendMessage({ type: "fetchVideo", url: src });
+    if (!res?.dataUrl) throw new Error(res?.error || "ดึงไฟล์วิดีโอไม่ได้");
+    return res.dataUrl;
+  }
+
+  function addButton() {
+    if (document.getElementById("smdToShopee") || !/\/project\//.test(location.pathname)) return;
+    const b = document.createElement("button");
+    b.id = "smdToShopee";
+    b.textContent = "📤 ส่งวิดีโอไป Shopee Video";
+    Object.assign(b.style, {
+      position: "fixed", right: "16px", bottom: "90px", zIndex: 2147483646, background: "#ee4d2d", color: "#fff",
+      border: "0", borderRadius: "22px", padding: "10px 16px", font: "600 13px sans-serif", cursor: "pointer",
+      boxShadow: "0 6px 18px rgba(0,0,0,.4)"
+    });
+    b.title = "เปิด/เล่นวิดีโอที่ต้องการก่อน แล้วกดปุ่มนี้";
+    b.onclick = async () => {
+      const v = pickVideo();
+      if (!v) { b.textContent = "⚠️ เปิดวิดีโอที่ต้องการก่อน แล้วกดอีกครั้ง"; setTimeout(() => (b.textContent = "📤 ส่งวิดีโอไป Shopee Video"), 3500); return; }
+      if (v.duration && (v.duration < 3 || v.duration > 60)) {
+        b.textContent = `⚠️ วิดีโอยาว ${Math.round(v.duration)} วินาที — Shopee รับ 3–60 วินาที`; return;
+      }
+      b.disabled = true;
+      b.textContent = "⏳ กำลังดึงไฟล์วิดีโอ…";
+      try {
+        const dataUrl = await getVideoDataUrl(v);
+        const { lastFlowTitle = "" } = await chrome.storage.local.get("lastFlowTitle");
+        await chrome.storage.local.set({
+          shopeeVideoJob: { at: Date.now(), dataUrl, name: `flow_video_${Date.now().toString(36)}.mp4`, title: lastFlowTitle }
+        });
+        await chrome.runtime.sendMessage({ type: "openShopeeUpload" });
+        b.textContent = "✅ เปิดหน้า Shopee Video แล้ว";
+      } catch (e) {
+        b.textContent = "❌ " + e.message;
+      } finally {
+        b.disabled = false;
+        setTimeout(() => (b.textContent = "📤 ส่งวิดีโอไป Shopee Video"), 5000);
+      }
+    };
+    document.body.appendChild(b);
+  }
+  setInterval(addButton, 2000);
+})();

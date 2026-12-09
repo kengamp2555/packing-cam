@@ -143,6 +143,18 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     })();
     return true;
   }
+  if (msg?.type === "fetchVideo") {
+    fetch(msg.url, { credentials: "include" })
+      .then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.blob(); })
+      .then(b => blobToDataUrl(b.type ? b : new Blob([b], { type: "video/mp4" })))
+      .then(dataUrl => sendResponse({ dataUrl }), e => sendResponse({ error: String(e?.message || e) }));
+    return true;
+  }
+  if (msg?.type === "openShopeeUpload") {
+    chrome.tabs.create({ url: "https://seller.shopee.co.th/creator-center/video-upload/upload", active: true })
+      .then(() => sendResponse({ ok: true }));
+    return true;
+  }
   if (msg?.type === "affLink") {
     makeAffiliateLink(msg.url, msg.subId).then(sendResponse, e => sendResponse({ error: String(e?.message || e) }));
     return true;
@@ -181,6 +193,7 @@ async function sendToFlow(msg) {
     const ext = /png/.test(blob.type) ? "png" : /webp/.test(blob.type) ? "webp" : "jpg";
     images.push({ name: `product_${stamp}_${i + 1}.${ext}`, type: blob.type || "image/jpeg", dataUrl: await blobToDataUrl(blob) });
   }
+  await chrome.storage.local.set({ lastFlowTitle: msg.title || "" });
   await chrome.storage.local.set({
     flowJob: {
       at: Date.now(), images, prompt: msg.prompt, aspect: msg.aspect,
