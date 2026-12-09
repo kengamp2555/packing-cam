@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Taobao + Momo Cargo → Import Tracker
 // @namespace    import-tracker
-// @version      3.19
+// @version      3.20
 // @description  ดึงออเดอร์ Taobao (เลขพัสดุจีน + สินค้า) และสถานะ Momo Cargo ส่งเข้า Import Tracker อัตโนมัติ · อ่านอย่างเดียว ไม่กดยืนยัน/ซื้อ/จ่าย
 // @match        https://buyertrade.taobao.com/trade/itemlist/list_bought_items.htm*
 // @match        https://market.m.taobao.com/app/dinamic/pc-trade-logistics/*
@@ -54,6 +54,14 @@
     post({ action: 'ping' }).then(() => alert('✅ เชื่อมต่อได้')).catch(e => alert('❌ ' + e.message));
   });
   GM_registerMenuCommand('🔄 ดึงข้อมูลตอนนี้', () => run());
+  if (/shopee/.test(location.hostname)) GM_registerMenuCommand('🖼️ Shopee: เลือกรูป/วิดีโอที่จะโหลด', () => {
+    const help = '\n\nใส่ลำดับที่: 1 = แรกสุด · 2 = ที่สอง · 1,3 = หลายอัน · last = สุดท้าย · all = ทั้งหมด · none = ไม่โหลด';
+    const a = prompt('รูปที่จะโหลด (นับเฉพาะรูปสินค้าขนาดใหญ่)' + help, GM_getValue('spDlImg', '1')); if (a === null) return;
+    const b = prompt('วิดีโอที่จะโหลด' + help, GM_getValue('spDlVid', '1')); if (b === null) return;
+    const ok = v => /^(all|none|last|\d+)(,(last|\d+))*$/i.test(String(v).replace(/\s+/g, '')) ? String(v).replace(/\s+/g, '').toLowerCase() : '1';
+    GM_setValue('spDlImg', ok(a)); GM_setValue('spDlVid', ok(b));
+    alert('บันทึกแล้ว · รูป: ' + GM_getValue('spDlImg') + ' · วิดีโอ: ' + GM_getValue('spDlVid'));
+  });
   if (/shopee/.test(location.hostname)) GM_registerMenuCommand('📁 Shopee: ที่เก็บรูป+วิดีโอ', () => {
     const cur = GM_getValue('spDlDir', 'Shopee'), sub = GM_getValue('spDlSub', true);
     const v = prompt('โฟลเดอร์ย่อยในโฟลเดอร์ "ดาวน์โหลด" ของ Chrome (เช่น Shopee หรือ รีวิว/Shopee · เว้นว่าง = ไว้ในดาวน์โหลดเลย)\nตอนนี้: ' + (cur || '(ดาวน์โหลด)'), cur);
@@ -458,12 +466,21 @@
       // รอหน้าโหลด: สแกนซ้ำทุก 1.5 วิ (สูงสุด ~12 วิ) จนเจอทั้งรูปและวิดีโอ · วิดีโอจากข้อมูลสินค้าที่ดักไว้ใช้เสริม
       let d = { images: [], videos: [] };
       for (let i = 0; i < 8; i++) { d = smdScan(); const v = findVid((ids() || {}).item || ''); if (v && d.videos.indexOf(v) < 0 && !d.videos.length) d.videos.push(v); if (d.images.length && d.videos.length) break; await new Promise(r => setTimeout(r, 1500)); }
-      let img = null; for (const u of d.images) { if (await imgSide(u) >= 300) { img = u; break; } }
-      const vid = d.videos[0] || null;
+      // เลือกตามที่ตั้งค่า (เมนู Tampermonkey → 🖼️): ลำดับที่ เช่น 1 · 2 · 1,3 · last · all · none (รูปนับเฉพาะรูปใหญ่ ≥300px)
+      const pickIdx = (spec, n) => { spec = String(spec || '1').toLowerCase().replace(/\s+/g, ''); if (!n || spec === 'none' || spec === '0') return [];
+        if (spec === 'all') return [...Array(n).keys()];
+        return [...new Set(spec.split(',').map(t => t === 'last' ? n - 1 : (+t || 0) - 1).filter(k => k >= 0 && k < n))]; };
+      const imSpec = GM_getValue('spDlImg', '1'), vdSpec = GM_getValue('spDlVid', '1');
+      const bigs = []; const needImg = /all|last/.test(imSpec) ? Infinity : Math.max(0, ...String(imSpec).split(',').map(t => +t || 0));
+      if (needImg === Infinity) { const sz = await Promise.all(d.images.slice(0, 60).map(imgSide)); d.images.slice(0, 60).forEach((u, k) => { if (sz[k] >= 300) bigs.push(u); }); }
+      else if (!/^(none|0)$/.test(imSpec)) for (const u of d.images) { if (await imgSide(u) >= 300) bigs.push(u); if (bigs.length >= needImg) break; }
+      const imgs = pickIdx(imSpec, bigs.length).map(k => [k, bigs[k]]), vids = pickIdx(vdSpec, d.videos.length).map(k => [k, d.videos[k]]);
       t.textContent = '⬇️ กำลังดาวน์โหลด…';
-      if (img) { try { await dlOne(img, fname('image_01.jpg')); note.push('รูป ✓'); } catch (e) { note.push('รูป ✗ ' + e.message); } } else note.push('ไม่พบรูป');
-      if (vid) { try { await dlOne(vid, fname('video_01.mp4')); note.push('วิดีโอ ✓'); } catch (e) { note.push('วิดีโอ ✗ ' + e.message + ' → เปิดในแท็บใหม่ให้กดบันทึกเอง'); window.open(vid, '_blank'); } }
-      else note.push('ไม่พบวิดีโอ (สินค้านี้อาจไม่มีวิดีโอ)');
+      let okI = 0, okV = 0; const pad = k => String(k + 1).padStart(2, '0');
+      for (const [k, u] of imgs) { try { await dlOne(u, fname('image_' + pad(k) + '.jpg')); okI++; } catch (e) { note.push('รูปที่ ' + (k + 1) + ' ✗ ' + e.message); } }
+      if (!/^(none|0)$/.test(imSpec)) note.unshift(imgs.length ? 'รูป ✓' + (imgs.length > 1 ? ' ' + okI + '/' + imgs.length : '') : 'ไม่พบรูป' + (bigs.length ? ' (มี ' + bigs.length + ' รูป)' : ''));
+      for (const [k, u] of vids) { try { await dlOne(u, fname('video_' + pad(k) + '.mp4')); okV++; } catch (e) { note.push('วิดีโอที่ ' + (k + 1) + ' ✗ ' + e.message + ' → เปิดในแท็บใหม่ให้กดบันทึกเอง'); window.open(u, '_blank'); } }
+      if (!/^(none|0)$/.test(vdSpec)) note.push(vids.length ? 'วิดีโอ ✓' + (vids.length > 1 ? ' ' + okV + '/' + vids.length : '') : d.videos.length ? 'ไม่มีวิดีโอลำดับที่ตั้งไว้ (มี ' + d.videos.length + ' คลิป)' : 'ไม่พบวิดีโอ (สินค้านี้อาจไม่มีวิดีโอ)');
       t.textContent = '⬇️ ' + note.join(' · '); setTimeout(() => t.remove(), 6000);
       return note.join(' · ');
     }
