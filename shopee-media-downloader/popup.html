@@ -61,6 +61,15 @@
       </div>
       <div id="affMsg" class="uStatus"></div>
     </div>
+    <div id="capRow" class="cap-row" hidden>
+      <div class="cap-head">📱 แคปชั่นสำหรับโพสต์ Shopee Video <span id="capLen" class="muted"></span></div>
+      <textarea id="capText" spellcheck="false"></textarea>
+      <div class="row">
+        <button id="capCopy" class="primary">📋 คัดลอก → ไปวางบน iPhone/iPad</button>
+        <button id="capReset" class="secondary">สร้างใหม่</button>
+      </div>
+      <div class="hint">Mac กับ iPhone/iPad ใช้ Apple ID เดียวกัน เปิด Bluetooth + Wi-Fi + Handoff ไว้ → กดคัดลอกที่นี่ แล้วกดค้างช่องแคปชั่นในแอป Shopee เลือก "วาง" (ภายใน ~2 นาที)</div>
+    </div>
 
     <nav class="tabs">
       <button data-tab="images" class="active">รูปภาพ (<span id="imgCount">0</span>)</button>
@@ -96,7 +105,7 @@
         </label>
         <label>ใช้กับ
           <select id="pTarget">
-            <option value="flow">Google Flow (10 วินาที)</option>
+            <option value="flow">Google Flow</option>
             <option value="other">เครื่องมืออื่น (10 วินาที)</option>
           </select>
         </label>
@@ -115,10 +124,11 @@
       </div>
       <div class="flow-box">
         <button id="flowSend" class="primary">🎬 ส่งรูป + Prompt ไป Google Flow</button>
-        <label class="flow-res">ความละเอียดใน Flow
-          <select id="flowRes">
-            <option value="720p">720p — ขึ้น Shopee Video ได้ (ประมาณ 30 เครดิต/คลิป)</option>
-            <option value="360p">360p — ประหยัด (ประมาณ 10 เครดิต/คลิป) แต่ Shopee ไม่รับ</option>
+        <label class="flow-res">โมเดลใน Flow
+          <select id="flowModel">
+            <option value="veo-lite">Veo 3.1 Lite · 720p · 8 วิ — 10 เครดิต (แนะนำ)</option>
+            <option value="omni-720">Omni 1.2 Flash · 720p · 10 วิ — 30 เครดิต</option>
+            <option value="omni-360">Omni 1.2 Flash · 360p · 10 วิ — 10 เครดิต (Shopee ไม่รับ)</option>
           </select>
         </label>
         <label class="check"><input type="checkbox" id="flowAuto" checked> กดเจนวิดีโอให้อัตโนมัติ (ใช้เครดิต Flow)</label>
@@ -155,6 +165,7 @@
 
   <script src="prompt.js"></script>
   <script src="best.js"></script>
+  <script src="caption.js"></script>
   <script src="coins.js"></script>
   <script src="update-ui.js"></script>
   <script src="popup.js"></script>

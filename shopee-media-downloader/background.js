@@ -200,7 +200,7 @@ async function sendToFlow(msg) {
   await chrome.storage.local.set({ lastFlowTitle: msg.title || "" });
   await chrome.storage.local.set({
     flowJob: {
-      at: Date.now(), images, prompt: msg.prompt, aspect: msg.aspect, resolution: msg.resolution || "720p",
+      at: Date.now(), images, prompt: msg.prompt, aspect: msg.aspect, model: msg.model || "veo-lite",
       autoGenerate: !!msg.autoGenerate, title: msg.title || ""
     }
   });

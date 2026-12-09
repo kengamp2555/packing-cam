@@ -1,5 +1,5 @@
 {
-  "version": "1.9.4",
+  "version": "1.10.0",
   "zip": "https://kengamp2555.github.io/packing-cam/shopee-media-downloader/shopee-media-downloader.zip",
-  "notes": "Google Flow ตั้งความละเอียดเป็น 720p ให้อัตโนมัติ (Shopee Video ต้อง 540p ขึ้นไป) • prompt ใช้ความยาว 10 วินาที"
+  "notes": "เลือกโมเดล Flow: Veo 3.1 Lite 720p (10 เครดิต) เป็นค่าเริ่มต้น • ช่องแคปชั่น+แฮชแท็ก คัดลอกไปวางบน iPhone/iPad"
 }

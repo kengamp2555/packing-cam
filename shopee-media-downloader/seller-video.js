@@ -64,7 +64,8 @@
     log("ใส่ไฟล์วิดีโอแล้ว — รอ Shopee อัปโหลด…");
 
     // Caption / description field shows up after the upload starts
-    const caption = (job.title ? job.title.slice(0, 120) + " " : "") + "#shopee #shopeevideo #รีวิวสินค้า #ของมันต้องมี";
+    const caption = job.caption ||
+      ((job.title ? job.title.slice(0, 120) + " " : "") + "#shopee #shopeevideo #รีวิวสินค้า #ของมันต้องมี");
     const field = await waitFor(() => [...document.querySelectorAll('textarea, [contenteditable="true"], input[type="text"]')]
       .filter(visible)
       .find(el => /คำบรรยาย|คำอธิบาย|แคปชั่น|caption|description|เขียน|ชื่อ|title/i.test(

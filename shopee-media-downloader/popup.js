@@ -204,6 +204,7 @@ async function scan() {
   await applyMode();
   $("title").textContent = data.title;
   showAffRow();
+  showCaption();
   $("imgCount").textContent = data.images.length;
   $("vidCount").textContent = data.videos.length;
   if ($("coinsPanel").hidden) {
@@ -335,7 +336,7 @@ function promptOptions() {
     scenes: Number($("pScenes").value),
     style: $("pStyle").value,
     aspect: $("pAspect").value,
-    length: 10,
+    length: $("pTarget").value === "flow" && $("flowModel").value === "veo-lite" ? 8 : 10,
     forFlow: $("pTarget").value === "flow",
     lang: $("pLang").value,
     perScene: $("pPerScene").checked,
@@ -449,7 +450,7 @@ $("flowSend").addEventListener("click", async () => {
       title: data.title,
       prompt: $("pOut").value,
       aspect,
-      resolution: $("flowRes").value,
+      model: $("flowModel").value,
       autoGenerate: $("flowAuto").checked
     });
     $("flowStatus").textContent = res?.ok
@@ -511,5 +512,29 @@ $("affCopy").addEventListener("click", async () => {
   setTimeout(() => ($("affCopy").textContent = "คัดลอก"), 1500);
 });
 
-try { $("flowRes").value = localStorage.getItem("flowRes") || "720p"; } catch {}
-$("flowRes").addEventListener("change", () => { try { localStorage.setItem("flowRes", $("flowRes").value); } catch {} });
+try { $("flowModel").value = localStorage.getItem("flowModel") || "veo-lite"; } catch {}
+$("flowModel").addEventListener("change", () => {
+  try { localStorage.setItem("flowModel", $("flowModel").value); } catch {}
+  updatePrompt(); // Veo Lite = 8 s, Omni = 10 s
+});
+
+// ---------- 📱 Caption for the Shopee app (Universal Clipboard → iPhone/iPad) ----------
+function updateCapLen() { $("capLen").textContent = `(${[...$("capText").value].length} ตัวอักษร)`; }
+async function saveCaption() { await chrome.storage.local.set({ lastCaption: $("capText").value, lastFlowTitle: data.title || "" }); }
+
+function showCaption() {
+  $("capRow").hidden = data.site !== "Shopee";
+  if ($("capRow").hidden) return;
+  $("capText").value = buildCaption(data.title, data.desc);
+  updateCapLen();
+  saveCaption();
+}
+
+$("capText").addEventListener("input", () => { updateCapLen(); saveCaption(); });
+$("capReset").addEventListener("click", showCaption);
+$("capCopy").addEventListener("click", async () => {
+  await navigator.clipboard.writeText($("capText").value);
+  await saveCaption();
+  $("capCopy").textContent = "✅ คัดลอกแล้ว — ไปกดวางบน iPhone/iPad ได้เลย";
+  setTimeout(() => ($("capCopy").textContent = "📋 คัดลอก → ไปวางบน iPhone/iPad"), 3000);
+});

@@ -68,11 +68,35 @@
     return true;
   }
 
-  async function setSettings(aspect, resolution) {
+  const MODELS = {
+    "veo-lite": { name: /Veo 3\.1\s*-?\s*Lite/i, label: "Veo 3.1 Lite", resolution: null },
+    "omni-720": { name: /Omni/i, label: "Omni 1.2 Flash", resolution: "720p" },
+    "omni-360": { name: /Omni/i, label: "Omni 1.2 Flash", resolution: "360p" }
+  };
+
+  async function chooseModel(model) {
+    const m = MODELS[model];
+    const btn = document.querySelector('[aria-label="Select model family"]');
+    if (!m || !btn) { if (m) log("⚠️ หาตัวเลือกโมเดลไม่เจอ — ตรวจโมเดลเองก่อนเจน", "err"); return m; }
+    if (!m.name.test(txt(btn))) {
+      btn.click();
+      const item = await waitFor(() => [...document.querySelectorAll('[role="menuitem"]')].find(e => visible(e) && m.name.test(txt(e))), 5000);
+      if (item) { item.click(); await sleep(900); }
+      else {
+        document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        log(`⚠️ ไม่พบโมเดล ${m.label} ในบัญชีนี้ — ใช้โมเดลที่ตั้งอยู่แทน`, "err");
+      }
+    }
+    return m;
+  }
+
+  async function setSettings(aspect, model) {
     const trigger = await waitFor(() => document.querySelector('[aria-label="Settings trigger"]'), 10000);
     if (!trigger) { log("⚠️ หาปุ่มตั้งค่าไม่เจอ – ข้ามไป (ตรวจเองว่าเป็น Video · Ingredients)", "err"); return; }
     trigger.click();
     await sleep(800);
+    const m = await chooseModel(model);
+    const resolution = m?.resolution;
     const want = [/^\S*\s*Video$/i, /Ingredients$/i, new RegExp(aspect.replace(":", "\\:") + "$"), /^x1$/i];
     for (const re of want) {
       const b = [...document.querySelectorAll('button[role="radio"]')].find(x => visible(x) && re.test(txt(x)));
@@ -84,11 +108,12 @@
       const r = [...document.querySelectorAll('button[role="radio"]')]
         .find(x => visible(x) && new RegExp("^" + resolution + "\\b", "i").test(txt(x)));
       if (r) { if (r.getAttribute("aria-checked") !== "true") { r.click(); await sleep(500); } }
-      else log(`⚠️ โมเดลนี้ไม่มีตัวเลือก ${resolution} — ตรวจความละเอียดเองก่อนเจน`, "err");
+      else log(`⚠️ ไม่มีตัวเลือก ${resolution} — ตรวจความละเอียดเองก่อนเจน`, "err");
     }
     const credits = (txt(document.body).match(/Generating will use (\d+) credits/i) || [])[1];
     if (credits) log(`เจน 1 คลิปใช้ ${credits} เครดิต`);
     const t = [...document.querySelectorAll('button[role="radio"][aria-checked="true"]')].filter(visible).map(txt);
+    log("โมเดล: " + txt(document.querySelector('[aria-label="Select model family"]')).replace(/arrow_drop_down/, "").trim());
     log("ตั้งค่า: " + t.map(s => s.replace(/^\S+\s/, "").replace(/\s*info$/, "")).join(" · "));
     trigger.click(); // close the settings panel
     await sleep(500);
@@ -195,7 +220,7 @@
     log(`งาน: ${job.title || "สินค้า"} · รูป ${job.images.length} รูป`);
     try {
       await openProject();
-      await setSettings(job.aspect || "9:16", job.resolution || "720p");
+      await setSettings(job.aspect || "9:16", job.model || "veo-lite");
       await uploadImages(job.images);
       const added = await addIngredients(job.images);
       const typed = await typePrompt(job.prompt);
@@ -276,9 +301,9 @@
       b.textContent = "⏳ กำลังดึงไฟล์วิดีโอ…";
       try {
         const dataUrl = await getVideoDataUrl(v);
-        const { lastFlowTitle = "" } = await chrome.storage.local.get("lastFlowTitle");
+        const { lastFlowTitle = "", lastCaption = "" } = await chrome.storage.local.get(["lastFlowTitle", "lastCaption"]);
         await chrome.storage.local.set({
-          shopeeVideoJob: { at: Date.now(), dataUrl, name: `flow_video_${Date.now().toString(36)}.mp4`, title: lastFlowTitle }
+          shopeeVideoJob: { at: Date.now(), dataUrl, name: `flow_video_${Date.now().toString(36)}.mp4`, title: lastFlowTitle, caption: lastCaption }
         });
         await chrome.runtime.sendMessage({ type: "openShopeeUpload" });
         b.textContent = "✅ เปิดหน้า Shopee Video แล้ว";
