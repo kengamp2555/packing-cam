@@ -14,7 +14,11 @@ const todayKey = () => new Date().toLocaleDateString("sv-SE"); // YYYY-MM-DD loc
 function ensureAlarm() {
   chrome.alarms.create("checkin-tick", { delayInMinutes: 0.5, periodInMinutes: 5 });
 }
-chrome.runtime.onInstalled.addListener(ensureAlarm);
+chrome.runtime.onInstalled.addListener(() => {
+  ensureAlarm();
+  // After installing/updating, forget the old "new version" notice and check again right away
+  chrome.storage.local.set({ update: null, updCheckedAt: 0 }).then(() => checkUpdate(true));
+});
 chrome.runtime.onStartup.addListener(ensureAlarm);
 chrome.alarms.get("checkin-tick").then(a => { if (!a) ensureAlarm(); });
 // alarm ทุก 5 นาทีเรียก checkUpdate() ด้วย แต่จะเช็กจริงทุก 6 ชม.

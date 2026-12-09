@@ -15,13 +15,17 @@ const newer = (a, b) => {
 // คืนค่า {version, zip, notes} ถ้ามีเวอร์ชันใหม่ ไม่งั้น null
 async function checkUpdate(force) {
   const { updCheckedAt, update } = await chrome.storage.local.get(["updCheckedAt", "update"]);
-  if (!force && updCheckedAt && Date.now() - updCheckedAt < 6 * 3600e3) return update || null;
+  // A saved notice is only valid while it is still newer than the installed version
+  if (!force && updCheckedAt && Date.now() - updCheckedAt < 6 * 3600e3)
+    return update && newer(update.version, VER) ? update : null;
   await chrome.storage.local.set({ updCheckedAt: Date.now() });
   try {
     const j = await (await fetch(VER_URL + "?t=" + Date.now(), { cache: "no-store" })).json();
     const upd = j && j.version && newer(j.version, VER) ? { version: j.version, zip: j.zip, notes: j.notes || "" } : null;
     await chrome.storage.local.set({ update: upd });
-    if (upd && (!update || update.version !== upd.version)) {
+    const { notifiedVersion } = await chrome.storage.local.get("notifiedVersion");
+    if (upd && notifiedVersion !== upd.version) {
+      await chrome.storage.local.set({ notifiedVersion: upd.version });
       await chrome.notifications.create("upd", {
         type: "basic", iconUrl: "icon128.png",
         title: "🔔 " + EXT_NAME + " มีเวอร์ชันใหม่ " + upd.version,
@@ -31,6 +35,6 @@ async function checkUpdate(force) {
     }
     return upd;
   } catch (e) {
-    return update || null;
+    return update && newer(update.version, VER) ? update : null;
   }
 }

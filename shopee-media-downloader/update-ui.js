@@ -6,7 +6,14 @@
   $("uMine").textContent = VER;
   $("uCurrent").textContent = VER;
 
+  const isNewer = (a, b) => {
+    const x = String(a).split(".").map(Number), y = String(b).split(".").map(Number);
+    for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+    return false;
+  };
+
   function show(upd) {
+    if (upd && !isNewer(upd.version, VER)) upd = null; // already on this version or newer
     $("updateBanner").hidden = !upd;
     if (!upd) return;
     $("uLatest").textContent = upd.version;
