@@ -1,5 +1,5 @@
 {
-  "version": "1.9.0",
+  "version": "1.9.1",
   "zip": "https://kengamp2555.github.io/packing-cam/shopee-media-downloader/shopee-media-downloader.zip",
-  "notes": "ปุ่ม 📤 ส่งวิดีโอจาก Google Flow ขึ้น Shopee Video (ใส่ไฟล์ + แคปชั่นให้ แล้วกดโพสต์เอง)"
+  "notes": "แก้: ส่งรูปไป Google Flow ค้างที่ขั้นอัปโหลดรูปในโปรเจกต์ใหม่"
 }

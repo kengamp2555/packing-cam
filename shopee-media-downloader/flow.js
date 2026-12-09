@@ -40,7 +40,12 @@
 
   const byText = (sel, re) => [...document.querySelectorAll(sel)].find(el => visible(el) && re.test(txt(el)));
   const promptBox = () => [...document.querySelectorAll('[role="textbox"][contenteditable="true"]')].find(visible);
-  const pickerOpen = () => [...document.querySelectorAll('[aria-label="Asset list"]')].find(visible);
+  // The asset picker: a visible overlay with an "Upload media" button (an empty project has no "Asset list" yet)
+  const pickerOpen = () => [...document.querySelectorAll('.cdk-overlay-pane, [role="dialog"]')]
+    .find(p => visible(p) && [...p.querySelectorAll("button")].some(b => /Upload media/i.test(txt(b))))
+    || [...document.querySelectorAll('[aria-label="Asset list"]')].find(visible);
+  const assetOptions = () => [...document.querySelectorAll('[role="option"]')].filter(visible);
+  const chipCount = () => document.querySelectorAll('[aria-label="Ingredient"]').length;
 
   function dataUrlToFile(img) {
     const [head, b64] = img.dataUrl.split(",");
@@ -108,14 +113,15 @@
     input.dispatchEvent(new Event("change", { bubbles: true }));
     log(`อัปโหลดรูป ${images.length} รูป… (รอ Flow ประมวลผล)`);
 
-    // Wait until every uploaded file shows up in the asset list
+    // Wait until every file is listed and no longer shows "Uploading…"
     const names = images.map(i => i.name.replace(/\.\w+$/, ""));
+    let reopened = 0;
     const ok = await waitFor(async () => {
-      if (!pickerOpen()) await openPicker();
-      const opts = [...document.querySelectorAll('[aria-label="Asset list"] [role="option"]')].map(txt).join(" | ");
-      return names.every(n => opts.includes(n));
-    }, 120000, 1500);
-    if (!ok) throw new Error("อัปโหลดรูปไม่เสร็จภายใน 2 นาที");
+      if (!pickerOpen() && reopened < 3) { reopened++; await openPicker(); }
+      const opts = assetOptions().map(txt);
+      return names.every(n => opts.some(o => o.includes(n) && !/Uploading|กำลังอัปโหลด/i.test(o)));
+    }, 180000, 1500);
+    if (!ok) throw new Error("อัปโหลดรูปไม่เสร็จภายใน 3 นาที");
     log("อัปโหลดรูปเสร็จ ✓", "ok");
   }
 
@@ -124,17 +130,20 @@
     for (const img of images) {
       const base = img.name.replace(/\.\w+$/, "");
       await openPicker();
-      const opt = await waitFor(() => [...document.querySelectorAll('[aria-label="Asset list"] [role="option"]')]
-        .find(o => txt(o).includes(base)), 10000);
+      const opt = await waitFor(() => assetOptions().find(o => txt(o).includes(base) && !/Uploading/i.test(txt(o))), 15000);
       if (!opt) { log(`⚠️ ไม่พบ ${img.name} ในรายการ`, "err"); continue; }
+      const before = chipCount();
       opt.scrollIntoView({ block: "center" });
       opt.click();
-      await sleep(700);
-      const addBtn = await waitFor(() => byText("button", /^Add to prompt$/i), 5000);
-      if (!addBtn) { log(`⚠️ ไม่พบปุ่ม "Add to prompt" สำหรับ ${img.name}`, "err"); continue; }
-      addBtn.click();
-      added++;
-      await sleep(1200);
+      // Newer Flow adds the item as soon as it is clicked; older versions need "Add to prompt"
+      let ok = await waitFor(() => chipCount() > before, 3000);
+      if (!ok) {
+        const addBtn = byText("button", /^Add to prompt$/i);
+        if (addBtn) { addBtn.click(); ok = await waitFor(() => chipCount() > before, 4000); }
+      }
+      if (ok) added++;
+      else log(`⚠️ ใส่ ${img.name} เป็น Ingredient ไม่สำเร็จ`, "err");
+      await sleep(800);
     }
     if (pickerOpen()) document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     log(`ใส่รูปเป็น Ingredients ${added}/${images.length} รูป`, added === images.length ? "ok" : "err");
