@@ -1,5 +1,5 @@
 {
-  "version": "1.9.2",
+  "version": "1.9.3",
   "zip": "https://kengamp2555.github.io/packing-cam/shopee-media-downloader/shopee-media-downloader.zip",
-  "notes": "แก้: กล่องแจ้งเวอร์ชันใหม่ไม่หายหลังอัปเดตแล้ว"
+  "notes": "แก้: ปุ่มส่งวิดีโอจาก Flow ไป Shopee Video ขึ้น Failed to fetch"
 }

@@ -231,7 +231,10 @@
 
   async function getVideoDataUrl(v) {
     const src = v.currentSrc || v.src || v.querySelector("source")?.src;
-    try {
+    // Flow serves videos from flow-content.google (signed links) — cross-origin, so the
+    // background worker (which has host permission) does the fetch; try directly only for same-origin/blob.
+    const sameOrigin = src.startsWith("blob:") || new URL(src, location.href).origin === location.origin;
+    if (sameOrigin) try {
       const r = await fetch(src, { credentials: "include" });
       if (r.ok) {
         const b = await r.blob();
