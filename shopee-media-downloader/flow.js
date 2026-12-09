@@ -68,7 +68,7 @@
     return true;
   }
 
-  async function setSettings(aspect) {
+  async function setSettings(aspect, resolution) {
     const trigger = await waitFor(() => document.querySelector('[aria-label="Settings trigger"]'), 10000);
     if (!trigger) { log("⚠️ หาปุ่มตั้งค่าไม่เจอ – ข้ามไป (ตรวจเองว่าเป็น Video · Ingredients)", "err"); return; }
     trigger.click();
@@ -79,8 +79,17 @@
       if (!b) { log(`⚠️ ไม่พบตัวเลือก ${re.source}`, "err"); continue; }
       if (b.getAttribute("aria-checked") !== "true") { b.click(); await sleep(500); }
     }
+    // Resolution (360p / 720p …) — Shopee Video needs at least 540p
+    if (resolution) {
+      const r = [...document.querySelectorAll('button[role="radio"]')]
+        .find(x => visible(x) && new RegExp("^" + resolution + "\\b", "i").test(txt(x)));
+      if (r) { if (r.getAttribute("aria-checked") !== "true") { r.click(); await sleep(500); } }
+      else log(`⚠️ โมเดลนี้ไม่มีตัวเลือก ${resolution} — ตรวจความละเอียดเองก่อนเจน`, "err");
+    }
+    const credits = (txt(document.body).match(/Generating will use (\d+) credits/i) || [])[1];
+    if (credits) log(`เจน 1 คลิปใช้ ${credits} เครดิต`);
     const t = [...document.querySelectorAll('button[role="radio"][aria-checked="true"]')].filter(visible).map(txt);
-    log("ตั้งค่า: " + t.map(s => s.replace(/^\S+\s/, "")).join(" · "));
+    log("ตั้งค่า: " + t.map(s => s.replace(/^\S+\s/, "").replace(/\s*info$/, "")).join(" · "));
     trigger.click(); // close the settings panel
     await sleep(500);
     document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
@@ -186,7 +195,7 @@
     log(`งาน: ${job.title || "สินค้า"} · รูป ${job.images.length} รูป`);
     try {
       await openProject();
-      await setSettings(job.aspect || "9:16");
+      await setSettings(job.aspect || "9:16", job.resolution || "720p");
       await uploadImages(job.images);
       const added = await addIngredients(job.images);
       const typed = await typePrompt(job.prompt);

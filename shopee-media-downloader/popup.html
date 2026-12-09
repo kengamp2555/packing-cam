@@ -96,7 +96,7 @@
         </label>
         <label>ใช้กับ
           <select id="pTarget">
-            <option value="flow">Google Flow (Veo 8 วินาที)</option>
+            <option value="flow">Google Flow (10 วินาที)</option>
             <option value="other">เครื่องมืออื่น (10 วินาที)</option>
           </select>
         </label>
@@ -115,6 +115,12 @@
       </div>
       <div class="flow-box">
         <button id="flowSend" class="primary">🎬 ส่งรูป + Prompt ไป Google Flow</button>
+        <label class="flow-res">ความละเอียดใน Flow
+          <select id="flowRes">
+            <option value="720p">720p — ขึ้น Shopee Video ได้ (ประมาณ 30 เครดิต/คลิป)</option>
+            <option value="360p">360p — ประหยัด (ประมาณ 10 เครดิต/คลิป) แต่ Shopee ไม่รับ</option>
+          </select>
+        </label>
         <label class="check"><input type="checkbox" id="flowAuto" checked> กดเจนวิดีโอให้อัตโนมัติ (ใช้เครดิต Flow)</label>
         <div id="flowStatus" class="uStatus"></div>
       </div>

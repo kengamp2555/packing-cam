@@ -335,7 +335,7 @@ function promptOptions() {
     scenes: Number($("pScenes").value),
     style: $("pStyle").value,
     aspect: $("pAspect").value,
-    length: $("pTarget").value === "flow" ? 8 : 10,
+    length: 10,
     forFlow: $("pTarget").value === "flow",
     lang: $("pLang").value,
     perScene: $("pPerScene").checked,
@@ -449,6 +449,7 @@ $("flowSend").addEventListener("click", async () => {
       title: data.title,
       prompt: $("pOut").value,
       aspect,
+      resolution: $("flowRes").value,
       autoGenerate: $("flowAuto").checked
     });
     $("flowStatus").textContent = res?.ok
@@ -509,3 +510,6 @@ $("affCopy").addEventListener("click", async () => {
   $("affCopy").textContent = "คัดลอกแล้ว ✓";
   setTimeout(() => ($("affCopy").textContent = "คัดลอก"), 1500);
 });
+
+try { $("flowRes").value = localStorage.getItem("flowRes") || "720p"; } catch {}
+$("flowRes").addEventListener("change", () => { try { localStorage.setItem("flowRes", $("flowRes").value); } catch {} });
