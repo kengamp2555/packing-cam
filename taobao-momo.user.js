@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Taobao + Momo Cargo → Import Tracker
 // @namespace    import-tracker
-// @version      3.18
+// @version      3.19
 // @description  ดึงออเดอร์ Taobao (เลขพัสดุจีน + สินค้า) และสถานะ Momo Cargo ส่งเข้า Import Tracker อัตโนมัติ · อ่านอย่างเดียว ไม่กดยืนยัน/ซื้อ/จ่าย
 // @match        https://buyertrade.taobao.com/trade/itemlist/list_bought_items.htm*
 // @match        https://market.m.taobao.com/app/dinamic/pc-trade-logistics/*
@@ -269,8 +269,12 @@
         const notes = S('spRvN').value.trim(); if (!notes) { S('spRvM').style.color = '#b42318'; S('spRvM').textContent = 'พิมพ์สั้นๆ ก่อนว่าใช้แล้วเป็นยังไง'; return; }
         const tas = mainTas(m); let k = 0; if (!m.__hnBusy) { m.__hnBusy = 1; hideName(m).then(r => { m.__hnBusy = 0; if (r) S('spRvS').textContent = hideMsg(r); }); }
         // ช่องหัวข้อย่อย (พื้นผิว/ประสิทธิภาพ/กลิ่น ฯลฯ) ที่ยังว่าง → ใส่ข้อความตัวอย่างสีเทาของ Shopee ให้เป็นตัวหนังสือจริง (แก้ได้)
-        let sub = 0; Array.from(m.querySelectorAll('textarea,input[type=text],input:not([type])')).filter(e => e.id !== 'spRvN' && !e.closest('#spRv') && tas.indexOf(e) < 0 && !e.value.trim() && (e.placeholder || '').trim() && !/เขียนรีวิว|แบ่งปัน|write|share/i.test(e.placeholder) && !/(\S{2,}?)\s*\1\s*\1/.test(e.placeholder))
-          .forEach(e => { if (e.tagName === 'TEXTAREA') setVal(e, e.placeholder.trim()); else { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, e.placeholder.trim()); e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); } sub++; });
+        let sub = 0; Array.from(m.querySelectorAll('textarea,input[type=text],input:not([type])')).filter(e => e.id !== 'spRvN' && !e.closest('#spRv') && tas.indexOf(e) < 0 && !e.value.trim() && (e.tagName === 'TEXTAREA' || (e.placeholder || '').trim()))
+          .forEach(e => {
+            // ข้อความสีเทาที่เป็นตัวอย่างรีวิวจริง → ใช้เลย · ถ้าเป็นแค่คำชี้แจง ("เขียนรีวิวในหัวข้อนี้") / คำซ้ำๆ / ไม่มี → ใช้คำที่พิมพ์ในตัวช่วย (เช่น "ดี เยี่ยม")
+            const ph = (e.placeholder || '').trim(), good = ph && !/เขียนรีวิว|แบ่งปัน|write|share/i.test(ph) && !/(\S{2,}?)\s*\1\s*\1/.test(ph);
+            const v = good ? ph : String(notes || '').replace(/\s*[,\n]+\s*/g, ' ').trim(); if (!v) return;
+            if (e.tagName === 'TEXTAREA') setVal(e, v); else { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, v); e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); } sub++; });
         tas.forEach(ta => { if (ta.value.trim() && !confirm('ช่องรีวิวมีข้อความอยู่แล้ว เขียนทับไหม?\n\n' + ta.value.slice(0, 80))) return; setVal(ta, compose(notes, prodOf(m, ta), stars)); k++; });
         S('spRvM').style.color = '#137333'; S('spRvM').textContent = k ? '✅ ใส่ ' + k + ' ช่องแล้ว' + (sub ? ' + หัวข้อย่อย ' + sub + ' ช่อง' : '') + ' – ตรวจ/แก้ข้อความ แนบรูปที่ถ่ายเอง แล้วกด ยืนยัน' : 'ไม่พบช่องรีวิว';
       };
