@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Taobao + Momo Cargo → Import Tracker
 // @namespace    import-tracker
-// @version      3.17
+// @version      3.18
 // @description  ดึงออเดอร์ Taobao (เลขพัสดุจีน + สินค้า) และสถานะ Momo Cargo ส่งเข้า Import Tracker อัตโนมัติ · อ่านอย่างเดียว ไม่กดยืนยัน/ซื้อ/จ่าย
 // @match        https://buyertrade.taobao.com/trade/itemlist/list_bought_items.htm*
 // @match        https://market.m.taobao.com/app/dinamic/pc-trade-logistics/*
@@ -54,6 +54,14 @@
     post({ action: 'ping' }).then(() => alert('✅ เชื่อมต่อได้')).catch(e => alert('❌ ' + e.message));
   });
   GM_registerMenuCommand('🔄 ดึงข้อมูลตอนนี้', () => run());
+  if (/shopee/.test(location.hostname)) GM_registerMenuCommand('📁 Shopee: ที่เก็บรูป+วิดีโอ', () => {
+    const cur = GM_getValue('spDlDir', 'Shopee'), sub = GM_getValue('spDlSub', true);
+    const v = prompt('โฟลเดอร์ย่อยในโฟลเดอร์ "ดาวน์โหลด" ของ Chrome (เช่น Shopee หรือ รีวิว/Shopee · เว้นว่าง = ไว้ในดาวน์โหลดเลย)\nตอนนี้: ' + (cur || '(ดาวน์โหลด)'), cur);
+    if (v === null) return; GM_setValue('spDlDir', v.replace(/\\/g, '/').split('/').map(x => x.replace(/[:*?"<>|~\x00-\x1f]/g, '_').trim()).filter(x => x && x !== '.' && x !== '..').join('/'));
+    GM_setValue('spDlSub', confirm('แยกโฟลเดอร์ตามชื่อสินค้าด้วยไหม?\nตกลง = แยก (…/ชื่อสินค้า/image_01.jpg)\nยกเลิก = รวมไว้ที่เดียว (ชื่อไฟล์ขึ้นต้นด้วยชื่อสินค้า)'));
+    alert('บันทึกแล้ว: ดาวน์โหลด/' + (GM_getValue('spDlDir', '') || '') + (GM_getValue('spDlSub', true) ? '/ชื่อสินค้า/' : '/'));
+  });
+
   if (/taobao/.test(location.hostname)) GM_registerMenuCommand('📚 Taobao: ดึงเต็ม 30 วัน (ไม่หยุดกลางทาง)', () => runTaobao(true));
   if (/momocargo/.test(location.hostname)) GM_registerMenuCommand('💱 อ่านเรทหยวนจากหน้านี้', () => { const v = readRate(); v ? sendRate(v, 'momo-manual', true) : say('ไม่พบข้อความ "เรทเงินหยวนวันนี้ ฿x/¥1" ในหน้านี้', 1); });
 
@@ -261,7 +269,7 @@
         const notes = S('spRvN').value.trim(); if (!notes) { S('spRvM').style.color = '#b42318'; S('spRvM').textContent = 'พิมพ์สั้นๆ ก่อนว่าใช้แล้วเป็นยังไง'; return; }
         const tas = mainTas(m); let k = 0; if (!m.__hnBusy) { m.__hnBusy = 1; hideName(m).then(r => { m.__hnBusy = 0; if (r) S('spRvS').textContent = hideMsg(r); }); }
         // ช่องหัวข้อย่อย (พื้นผิว/ประสิทธิภาพ/กลิ่น ฯลฯ) ที่ยังว่าง → ใส่ข้อความตัวอย่างสีเทาของ Shopee ให้เป็นตัวหนังสือจริง (แก้ได้)
-        let sub = 0; Array.from(m.querySelectorAll('textarea,input[type=text],input:not([type])')).filter(e => e.id !== 'spRvN' && !e.closest('#spRv') && tas.indexOf(e) < 0 && !e.value.trim() && (e.placeholder || '').trim() && !/เขียนรีวิว|แบ่งปัน|write|share/i.test(e.placeholder))
+        let sub = 0; Array.from(m.querySelectorAll('textarea,input[type=text],input:not([type])')).filter(e => e.id !== 'spRvN' && !e.closest('#spRv') && tas.indexOf(e) < 0 && !e.value.trim() && (e.placeholder || '').trim() && !/เขียนรีวิว|แบ่งปัน|write|share/i.test(e.placeholder) && !/(\S{2,}?)\s*\1\s*\1/.test(e.placeholder))
           .forEach(e => { if (e.tagName === 'TEXTAREA') setVal(e, e.placeholder.trim()); else { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, e.placeholder.trim()); e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); } sub++; });
         tas.forEach(ta => { if (ta.value.trim() && !confirm('ช่องรีวิวมีข้อความอยู่แล้ว เขียนทับไหม?\n\n' + ta.value.slice(0, 80))) return; setVal(ta, compose(notes, prodOf(m, ta), stars)); k++; });
         S('spRvM').style.color = '#137333'; S('spRvM').textContent = k ? '✅ ใส่ ' + k + ' ช่องแล้ว' + (sub ? ' + หัวข้อย่อย ' + sub + ' ช่อง' : '') + ' – ตรวจ/แก้ข้อความ แนบรูปที่ถ่ายเอง แล้วกด ยืนยัน' : 'ไม่พบช่องรีวิว';
@@ -437,7 +445,10 @@
     const gmDl = (url, name) => new Promise((ok, no) => { try { GM_download({ url, name, saveAs: false, onload: ok, onerror: e => no(new Error((e && (e.error || e.details)) || 'ดาวน์โหลดไม่ได้')), ontimeout: () => no(new Error('timeout')) }); } catch (e) { no(e); } });
     const dlOne = async (url, name) => { try { await gmDl(url, name); } catch (e) { saveBlob(await gmGet(url), name.split('/').pop()); } };
     async function dlFirst() {
-      const x = read(), folder = 'Shopee/' + ((x.title || 'shopee').replace(/[\\/:*?"<>|~\x00-\x1f]/g, '_').replace(/\s+/g, ' ').trim().slice(0, 80).replace(/[. ]+$/, '') || 'shopee'), note = [];
+      const x = read(), tname = ((x.title || 'shopee').replace(/[\\/:*?"<>|~\x00-\x1f]/g, '_').replace(/\s+/g, ' ').trim().slice(0, 80).replace(/[. ]+$/, '') || 'shopee'), note = [];
+      // ที่เก็บ: ดาวน์โหลด/<โฟลเดอร์ที่ตั้ง>/<ชื่อสินค้า>/image_01.jpg  หรือ  ดาวน์โหลด/<โฟลเดอร์ที่ตั้ง>/<ชื่อสินค้า>_image_01.jpg (ตั้งค่าที่เมนู Tampermonkey → 📁)
+      const dir = GM_getValue('spDlDir', 'Shopee'), sub = GM_getValue('spDlSub', true), folder = (dir ? dir + '/' : '') + (sub ? tname : '');
+      const fname = n => sub ? folder + '/' + n : (dir ? dir + '/' : '') + tname + '_' + n;
       const t = document.createElement('div'); t.style.cssText = 'position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:2147483647;background:#1f2328;color:#fff;padding:9px 14px;border-radius:10px;font:13px sans-serif';
       t.textContent = '⬇️ กำลังหารูป/วิดีโอแรกของสินค้า…'; document.body.appendChild(t);
       // รอหน้าโหลด: สแกนซ้ำทุก 1.5 วิ (สูงสุด ~12 วิ) จนเจอทั้งรูปและวิดีโอ · วิดีโอจากข้อมูลสินค้าที่ดักไว้ใช้เสริม
@@ -446,8 +457,8 @@
       let img = null; for (const u of d.images) { if (await imgSide(u) >= 300) { img = u; break; } }
       const vid = d.videos[0] || null;
       t.textContent = '⬇️ กำลังดาวน์โหลด…';
-      if (img) { try { await dlOne(img, folder + '/image_01.jpg'); note.push('รูป ✓'); } catch (e) { note.push('รูป ✗ ' + e.message); } } else note.push('ไม่พบรูป');
-      if (vid) { try { await dlOne(vid, folder + '/video_01.mp4'); note.push('วิดีโอ ✓'); } catch (e) { note.push('วิดีโอ ✗ ' + e.message + ' → เปิดในแท็บใหม่ให้กดบันทึกเอง'); window.open(vid, '_blank'); } }
+      if (img) { try { await dlOne(img, fname('image_01.jpg')); note.push('รูป ✓'); } catch (e) { note.push('รูป ✗ ' + e.message); } } else note.push('ไม่พบรูป');
+      if (vid) { try { await dlOne(vid, fname('video_01.mp4')); note.push('วิดีโอ ✓'); } catch (e) { note.push('วิดีโอ ✗ ' + e.message + ' → เปิดในแท็บใหม่ให้กดบันทึกเอง'); window.open(vid, '_blank'); } }
       else note.push('ไม่พบวิดีโอ (สินค้านี้อาจไม่มีวิดีโอ)');
       t.textContent = '⬇️ ' + note.join(' · '); setTimeout(() => t.remove(), 6000);
       return note.join(' · ');
