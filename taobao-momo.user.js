@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Taobao + Momo Cargo → Import Tracker
 // @namespace    import-tracker
-// @version      3.20
+// @version      3.21
 // @description  ดึงออเดอร์ Taobao (เลขพัสดุจีน + สินค้า) และสถานะ Momo Cargo ส่งเข้า Import Tracker อัตโนมัติ · อ่านอย่างเดียว ไม่กดยืนยัน/ซื้อ/จ่าย
 // @match        https://buyertrade.taobao.com/trade/itemlist/list_bought_items.htm*
 // @match        https://market.m.taobao.com/app/dinamic/pc-trade-logistics/*
@@ -55,10 +55,10 @@
   });
   GM_registerMenuCommand('🔄 ดึงข้อมูลตอนนี้', () => run());
   if (/shopee/.test(location.hostname)) GM_registerMenuCommand('🖼️ Shopee: เลือกรูป/วิดีโอที่จะโหลด', () => {
-    const help = '\n\nใส่ลำดับที่: 1 = แรกสุด · 2 = ที่สอง · 1,3 = หลายอัน · last = สุดท้าย · all = ทั้งหมด · none = ไม่โหลด';
+    const help = '\n\nใส่ลำดับที่: 1 = แรกสุด · 2 = ที่สอง · 1,3 = หลายอัน · last = สุดท้าย · longest = ยาวที่สุด (วิดีโอ) · all = ทั้งหมด · none = ไม่โหลด';
     const a = prompt('รูปที่จะโหลด (นับเฉพาะรูปสินค้าขนาดใหญ่)' + help, GM_getValue('spDlImg', '1')); if (a === null) return;
     const b = prompt('วิดีโอที่จะโหลด' + help, GM_getValue('spDlVid', '1')); if (b === null) return;
-    const ok = v => /^(all|none|last|\d+)(,(last|\d+))*$/i.test(String(v).replace(/\s+/g, '')) ? String(v).replace(/\s+/g, '').toLowerCase() : '1';
+    const ok = v => /^(all|none|last|longest|\d+)(,(last|longest|\d+))*$/i.test(String(v).replace(/\s+/g, '')) ? String(v).replace(/\s+/g, '').toLowerCase() : '1';
     GM_setValue('spDlImg', ok(a)); GM_setValue('spDlVid', ok(b));
     alert('บันทึกแล้ว · รูป: ' + GM_getValue('spDlImg') + ' · วิดีโอ: ' + GM_getValue('spDlVid'));
   });
@@ -470,7 +470,14 @@
       const pickIdx = (spec, n) => { spec = String(spec || '1').toLowerCase().replace(/\s+/g, ''); if (!n || spec === 'none' || spec === '0') return [];
         if (spec === 'all') return [...Array(n).keys()];
         return [...new Set(spec.split(',').map(t => t === 'last' ? n - 1 : (+t || 0) - 1).filter(k => k >= 0 && k < n))]; };
-      const imSpec = GM_getValue('spDlImg', '1'), vdSpec = GM_getValue('spDlVid', '1');
+      const imSpec = GM_getValue('spDlImg', '1'); let vdSpec = GM_getValue('spDlVid', '1');
+      // longest = วิดีโอที่ยาวที่สุด (อ่านความยาวจากไฟล์ทีละคลิป)
+      if (/longest/.test(vdSpec) && d.videos.length) {
+        const dur = u => new Promise(res => { const v = document.createElement('video'), to = setTimeout(() => { v.src = ''; res(0); }, 15000); v.preload = 'metadata'; v.muted = true;
+          v.onloadedmetadata = () => { clearTimeout(to); res(isFinite(v.duration) ? v.duration : 0); v.src = ''; }; v.onerror = () => { clearTimeout(to); res(0); }; v.src = u; });
+        const ds = await Promise.all(d.videos.slice(0, 20).map(dur)); let best = 0; ds.forEach((x, k) => { if (x > ds[best]) best = k; });
+        vdSpec = vdSpec.replace(/longest/g, String(best + 1));
+      }
       const bigs = []; const needImg = /all|last/.test(imSpec) ? Infinity : Math.max(0, ...String(imSpec).split(',').map(t => +t || 0));
       if (needImg === Infinity) { const sz = await Promise.all(d.images.slice(0, 60).map(imgSide)); d.images.slice(0, 60).forEach((u, k) => { if (sz[k] >= 300) bigs.push(u); }); }
       else if (!/^(none|0)$/.test(imSpec)) for (const u of d.images) { if (await imgSide(u) >= 300) bigs.push(u); if (bigs.length >= needImg) break; }
