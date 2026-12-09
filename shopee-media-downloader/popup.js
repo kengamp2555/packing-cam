@@ -203,6 +203,7 @@ async function scan() {
   $("status").textContent = `พบรูป ${data.images.length} รูป, วิดีโอ ${data.videos.length} คลิป — กำลังเลือกไฟล์…`;
   await applyMode();
   $("title").textContent = data.title;
+  showAffRow();
   $("imgCount").textContent = data.images.length;
   $("vidCount").textContent = data.videos.length;
   if ($("coinsPanel").hidden) {
@@ -459,3 +460,52 @@ $("flowSend").addEventListener("click", async () => {
 });
 try { $("flowAuto").checked = localStorage.getItem("flowAuto") !== "0"; } catch {}
 $("flowAuto").addEventListener("change", () => { try { localStorage.setItem("flowAuto", $("flowAuto").checked ? "1" : "0"); } catch {} });
+
+
+// ---------- 🔗 Shopee Affiliate link ----------
+function showAffiliate(link) {
+  $("affOut").hidden = false;
+  $("affShare").hidden = false;
+  $("affLink").value = link;
+  const u = encodeURIComponent(link), t = encodeURIComponent(data.title || "");
+  $("shFb").href = `https://www.facebook.com/sharer/sharer.php?u=${u}`;
+  $("shLine").href = `https://social-plugins.line.me/lineit/share?url=${u}`;
+  $("shX").href = `https://twitter.com/intent/tweet?url=${u}&text=${t}`;
+}
+
+async function showAffRow() {
+  const isShopee = data.site === "Shopee";
+  $("affRow").hidden = !isShopee;
+  $("affOut").hidden = $("affShare").hidden = true;
+  $("affMsg").textContent = "";
+  if (!isShopee) return;
+  // Show a link made earlier for this product, if any
+  const m = /-i\.(\d+)\.(\d+)/.exec(data.url) || /\/product\/(\d+)\/(\d+)/.exec(data.url);
+  const key = m ? `https://shopee.co.th/product/${m[1]}/${m[2]}` : data.url.split("?")[0];
+  const { affCache = {} } = await chrome.storage.local.get("affCache");
+  if (affCache[key]) showAffiliate(affCache[key]);
+}
+
+$("affBtn").addEventListener("click", async () => {
+  const btn = $("affBtn");
+  btn.disabled = true;
+  $("affMsg").textContent = "กำลังสร้างลิงก์ผ่าน Shopee Affiliate… (ประมาณ 5–10 วินาที)";
+  try {
+    const r = await chrome.runtime.sendMessage({ type: "affLink", url: data.url });
+    if (r?.link) {
+      showAffiliate(r.link);
+      await navigator.clipboard.writeText(r.link).catch(() => {});
+      $("affMsg").textContent = r.cached ? "✅ ลิงก์เดิมของสินค้านี้ — คัดลอกแล้ว" : "✅ สร้างลิงก์แล้ว — คัดลอกให้แล้ว วางโพสต์ได้เลย";
+    } else {
+      $("affMsg").textContent = "❌ " + (r?.error || "สร้างลิงก์ไม่สำเร็จ");
+    }
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$("affCopy").addEventListener("click", async () => {
+  await navigator.clipboard.writeText($("affLink").value);
+  $("affCopy").textContent = "คัดลอกแล้ว ✓";
+  setTimeout(() => ($("affCopy").textContent = "คัดลอก"), 1500);
+});

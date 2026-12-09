@@ -1,4 +1,4 @@
-importScripts("checkin.js", "update.js");
+importScripts("checkin.js", "update.js", "affiliate.js");
 
 const COINS_URL = "https://shopee.co.th/shopee-coins";
 const DEFAULT_SETTINGS = { enabled: true, times: ["08:00", "13:00", "20:00"], notifyAlready: true };
@@ -143,6 +143,10 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     })();
     return true;
   }
+  if (msg?.type === "affLink") {
+    makeAffiliateLink(msg.url, msg.subId).then(sendResponse, e => sendResponse({ error: String(e?.message || e) }));
+    return true;
+  }
   if (msg?.type === "sendToFlow") {
     sendToFlow(msg).then(sendResponse, e => sendResponse({ ok: false, error: String(e?.message || e) }));
     return true;
@@ -185,4 +189,36 @@ async function sendToFlow(msg) {
   });
   await chrome.tabs.create({ url: "https://flow.google.com/", active: true });
   return { ok: true };
+}
+
+// ---------- 🔗 Shopee Affiliate link ----------
+// Opens "ลิงก์ที่กำหนดเอง" in a background tab, lets affiliateLinkInPage() fill it in, then closes the tab.
+function cleanShopeeUrl(url) {
+  const m = /-i\.(\d+)\.(\d+)/.exec(url) || /\/product\/(\d+)\/(\d+)/.exec(url);
+  return m ? `https://shopee.co.th/product/${m[1]}/${m[2]}` : url.split("?")[0];
+}
+
+async function makeAffiliateLink(url, subId) {
+  const clean = cleanShopeeUrl(url);
+  const { affCache = {} } = await chrome.storage.local.get("affCache");
+  if (!subId && affCache[clean]) return { link: affCache[clean], url: clean, cached: true };
+
+  const tab = await chrome.tabs.create({ url: "https://affiliate.shopee.co.th/offer/custom_link", active: false });
+  try {
+    await waitForTabLoad(tab.id, 30000);
+    const [res] = await chrome.scripting.executeScript({
+      target: { tabId: tab.id }, func: affiliateLinkInPage, args: [clean, subId || ""]
+    });
+    const r = res?.result || { error: "ไม่ได้ผลลัพธ์" };
+    if (r.error === "login") r.error = "ต้องล็อกอิน Shopee Affiliate ใน Chrome ก่อน (affiliate.shopee.co.th)";
+    if (r.link) {
+      affCache[clean] = r.link;
+      const keys = Object.keys(affCache);
+      if (keys.length > 300) keys.slice(0, keys.length - 300).forEach(k => delete affCache[k]);
+      await chrome.storage.local.set({ affCache, lastAff: { url: clean, link: r.link, at: Date.now() } });
+    }
+    return { ...r, url: clean };
+  } finally {
+    chrome.tabs.remove(tab.id).catch(() => {});
+  }
 }

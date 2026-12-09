@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Shopee & Taobao Media Downloader",
-  "version": "1.7.0",
-  "description": "ดาวน์โหลดรูปและวิดีโอจาก Shopee, Taobao, Tmall • เลือกรูปดีที่สุด • ส่งรูป + Prompt ไปเจนวิดีโอใน Google Flow • เช็คอิน Shopee Coins อัตโนมัติ",
+  "version": "1.8.0",
+  "description": "ดาวน์โหลดรูปและวิดีโอจาก Shopee, Taobao, Tmall • ลิงก์ Shopee Affiliate • เลือกรูปดีที่สุด • ส่งรูป + Prompt ไปเจนวิดีโอใน Google Flow • เช็คอิน Shopee Coins อัตโนมัติ",
   "permissions": [
     "activeTab",
     "scripting",
@@ -17,7 +17,8 @@
     "https://*.susercontent.com/*",
     "https://*.alicdn.com/*",
     "https://flow.google.com/*",
-    "https://labs.google/*"
+    "https://labs.google/*",
+    "https://affiliate.shopee.co.th/*"
   ],
   "icons": {
     "16": "icon16.png",

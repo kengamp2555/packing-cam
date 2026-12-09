@@ -50,6 +50,17 @@
 
   <div id="main" hidden>
     <div id="title" class="title"></div>
+    <div id="affRow" class="aff-row" hidden>
+      <button id="affBtn" class="aff-btn">🔗 สร้างลิงก์ Affiliate</button>
+      <div id="affOut" class="aff-out" hidden>
+        <input id="affLink" readonly>
+        <button id="affCopy" class="secondary">คัดลอก</button>
+      </div>
+      <div id="affShare" class="aff-share" hidden>
+        แชร์: <a id="shFb" target="_blank">Facebook</a> · <a id="shLine" target="_blank">LINE</a> · <a id="shX" target="_blank">X</a>
+      </div>
+      <div id="affMsg" class="uStatus"></div>
+    </div>
 
     <nav class="tabs">
       <button data-tab="images" class="active">รูปภาพ (<span id="imgCount">0</span>)</button>
