@@ -81,12 +81,16 @@
   #modeRow .seg button{padding:6px 8px;font-size:13px;white-space:nowrap}
   #modeSeg{flex:none}
   #viewSeg{flex:1}
-  #viewSeg[hidden],#annoPanel[hidden],#adjPanel[hidden],#annoBar[hidden],#labelEdit[hidden],#annoEdit[hidden],#annoEmpty[hidden]{display:none}
+  #viewSeg[hidden],#annoPanel[hidden],#adjPanel[hidden],#annoBar[hidden],#labelEdit[hidden],#callEdit[hidden],#annoEdit[hidden],#annoEmpty[hidden]{display:none}
   #annoBar{width:min(100vw - 20px,560px);margin:6px auto 0;gap:6px}
   #annoBar button{flex:1;display:flex;flex-direction:column;align-items:center;gap:1px;padding:5px 2px;font-size:18px;line-height:1.1}
   #annoBar small{font-size:11px;color:var(--mut)}
   #annoBar button.on{background:#3a2c00;border-color:var(--acc)}
   #annoBar #aDel small{color:#ff8a80}
+  #cText{width:100%;margin-top:8px;font:inherit;font-size:18px;font-weight:700;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:#000;color:var(--txt);resize:vertical}
+  #cBox button,#cHead button{font-size:13px;padding:8px 4px;white-space:nowrap}
+  #annoBar button{min-width:0}
+  #annoBar small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
   #lText{width:100%;margin-top:8px;font:inherit;font-size:18px;font-weight:700;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:#000;color:var(--txt);resize:vertical}
   #lStyleSeg{flex-wrap:wrap;gap:6px}
   #lStyleSeg button{flex:1 1 30%;font-size:12px;padding:8px 2px;display:flex;flex-direction:column;align-items:center;gap:4px}
@@ -201,6 +205,7 @@
   <div class="row" id="annoBar" hidden>
     <button id="aAddLine">📏<small>+ เส้น</small></button>
     <button id="aAddLabel">🏷️<small>+ ป้าย</small></button>
+    <button id="aAddCall">💬<small>+ อธิบาย</small></button>
     <button id="aLock" disabled>🔓<small>ล็อก</small></button>
     <button id="aDel" disabled>🗑️<small>ลบ</small></button>
     <button id="aAddPhoto">🖼️<small>+ รูป</small></button>
@@ -212,8 +217,36 @@
     <div class="ctl" id="annoEmpty">
       <b>📏 ใส่ขนาด / 🏷️ ป้ายข้อความ</b>
       <div class="small" style="margin-top:6px">ลากนิ้วบนรูปเพื่อวาดเส้นวัด หรือกด “+ เส้น” / “+ ป้าย” ด้านบน<br>
+      💬 “+ คำอธิบาย” = กล่องข้อความ + ลูกศรชี้จุดสำคัญ (ลากกล่อง/ปลายลูกศรได้แยกกัน)<br>
       ลากปลายเส้นเพื่อปรับ (มีแว่นขยายช่วยเล็ง) · ลากเส้นหรือป้ายเพื่อย้าย · แตะเพื่อเลือกแก้<br>
       🔒 ล็อกแล้วจะขยับไม่ได้ (ยังแตะเลือกแก้ข้อความได้) · 🖼️ “+ รูป” นำเข้ารูปถัดไปมาแก้ต่อได้เลย</div>
+    </div>
+    <div id="callEdit" hidden>
+      <div class="ctl">
+        <div class="row"><b style="flex:1">คำอธิบาย</b><span class="small">ขึ้นบรรทัดใหม่ได้ · ลากปลายลูกศรไปชี้จุดที่ต้องการ</span></div>
+        <textarea id="cText" rows="2" placeholder="เช่น ขั้วลบ (−) ขาสั้น"></textarea>
+        <div class="row chips" id="cPresets" style="margin-top:8px">
+          <button data-t="ขั้วลบ (−)|ขาสั้น">ขั้วลบ (−)</button><button data-t="ขั้วบวก (+)|ขายาว">ขั้วบวก (+)</button>
+          <button data-t="ค่าความจุ">ค่าความจุ</button><button data-t="แรงดันสูงสุด">แรงดันสูงสุด</button>
+          <button data-t="ทนความร้อน 105°C">105°C</button><button data-t="ร่องระบายแรงดัน">ร่องระบายแรงดัน</button>
+          <button data-t="แถบสีบอกขั้วลบ">แถบบอกขั้วลบ</button><button data-t="ขา 1">ขา 1</button><button data-t="ระวัง!">ระวัง!</button>
+        </div>
+      </div>
+      <div class="ctl">
+        <b>แบบกล่อง</b>
+        <div class="seg" id="cBox" style="margin-top:8px"><button data-b="white">กรอบขาว</button><button data-b="solid">ทึบ</button><button data-b="dark">โปร่งเข้ม</button></div>
+        <b style="display:block;margin-top:12px">ปลายเส้น</b>
+        <div class="seg" id="cHead" style="margin-top:8px"><button data-h="tri">━▶ ลูกศร</button><button data-h="dot">━● จุด</button><button data-h="none">━━ ไม่มี</button></div>
+        <b style="display:block;margin-top:12px">สี</b>
+        <div class="row swatches" id="cColor" style="margin-top:8px">
+          <button data-c="#e53935" style="background:#e53935"></button><button data-c="#111111" style="background:#111111"></button>
+          <button data-c="#1e6fe8" style="background:#1e6fe8"></button><button data-c="#ff6d00" style="background:#ff6d00"></button>
+          <button data-c="#ffb300" style="background:#ffb300"></button><button data-c="#16a34a" style="background:#16a34a"></button>
+          <button data-c="#ffffff" style="background:#ffffff"></button>
+        </div>
+        <div class="sl"><div class="top"><span>ขนาดตัวอักษร</span><b id="vCSize">0</b></div><input id="cSize" type="range" min="2" max="9" step="0.5"></div>
+        <button id="cDup" style="width:100%;margin-top:8px">⧉ ทำซ้ำคำอธิบายนี้</button>
+      </div>
     </div>
     <div id="labelEdit" hidden>
       <div class="ctl">
@@ -1320,6 +1353,53 @@ let lStyle = Object.assign({}, LDEF, lsGet('lStyle', {}));
 const cN = $('cAnno').getContext('2d');
 const annos = () => { const p = photos[cur]; if (!p) return []; return p.anno || (p.anno = []); };
 const isLabel = a => a && a.type === 'label';
+const isCall = a => a && a.type === 'callout';
+const CDEF = { box: 'white', head: 'tri', color: '#e53935', size: 4, text: 'ขั้วลบ (−)\nขาสั้น' };
+let cStyle = Object.assign({}, CDEF, lsGet('cStyle', {}));
+
+/* ---------- กล่องคำอธิบาย + เส้นลูกศรชี้ ---------- */
+function callGeom(ctx, W, a) {
+  const fs = a.size * W / 100, lines = String(a.text || ' ').split('\n');
+  ctx.font = '700 ' + fs + 'px ' + FONT;
+  const tw = Math.max(...lines.map(l => ctx.measureText(l).width)), lh = fs * 1.2;
+  return { fs, lines, lh, w: tw + fs * 1.2, h: lh * lines.length + fs * 0.7 };
+}
+function callStart(a, W, g) {                           // จุดที่เส้นออกจากขอบกล่อง (ทิศไปหาปลายลูกศร)
+  const cx = a.x * W, cy = a.y * W, dx = a.tx * W - cx, dy = a.ty * W - cy;
+  const t = Math.min(Math.abs(dx) > 1e-6 ? (g.w / 2) / Math.abs(dx) : 1e9, Math.abs(dy) > 1e-6 ? (g.h / 2) / Math.abs(dy) : 1e9);
+  return t >= 1 ? null : { x: cx + dx * t, y: cy + dy * t };      // null = ปลายลูกศรอยู่ในกล่อง
+}
+function drawCallout(ctx, W, a) {
+  const g = callGeom(ctx, W, a), light = isLight(a.color), lw = Math.max(2, g.fs * 0.13);
+  const cx = a.x * W, cy = a.y * W, tx = a.tx * W, ty = a.ty * W, st = callStart(a, W, g);
+  ctx.save();
+  if (st) {                                             // เส้น + หัวลูกศร (มีขอบเรืองให้เห็นชัดทุกพื้นหลัง)
+    const len = Math.hypot(tx - st.x, ty - st.y), ux = (tx - st.x) / len, uy = (ty - st.y) / len, nx = -uy, ny = ux;
+    const H = Math.max(lw * 4.5, W * 0.02), cut = a.head === 'tri' ? H * 0.85 : 0;
+    ctx.strokeStyle = ctx.fillStyle = a.color; ctx.lineWidth = lw; ctx.lineCap = 'round';
+    ctx.shadowColor = light ? 'rgba(0,0,0,.6)' : 'rgba(255,255,255,.95)'; ctx.shadowBlur = Math.max(2, W * 0.005);
+    ctx.beginPath(); ctx.moveTo(st.x, st.y); ctx.lineTo(tx - ux * cut, ty - uy * cut); ctx.stroke();
+    ctx.beginPath();
+    if (a.head === 'tri') {
+      ctx.moveTo(tx, ty); ctx.lineTo(tx - ux * H + nx * H * 0.42, ty - uy * H + ny * H * 0.42);
+      ctx.lineTo(tx - ux * H - nx * H * 0.42, ty - uy * H - ny * H * 0.42); ctx.closePath(); ctx.fill();
+    } else if (a.head === 'dot') { ctx.arc(tx, ty, lw * 1.9, 0, 2 * Math.PI); ctx.fill(); }
+  }
+  // กล่องข้อความ
+  ctx.shadowColor = 'rgba(0,0,0,.3)'; ctx.shadowBlur = g.fs * 0.45; ctx.shadowOffsetY = g.fs * 0.1;
+  let textCol;
+  if (a.box === 'solid') { ctx.fillStyle = a.color; textCol = light ? '#111' : '#fff'; }
+  else if (a.box === 'dark') { ctx.fillStyle = 'rgba(15,15,15,.78)'; textCol = '#fff'; }
+  else { ctx.fillStyle = '#fff'; textCol = a.color === '#ffffff' ? '#111' : a.color; }
+  rrect(ctx, cx - g.w / 2, cy - g.h / 2, g.w, g.h, g.fs * 0.3); ctx.fill();
+  ctx.shadowColor = 'transparent';
+  if (a.box !== 'solid') { ctx.lineWidth = lw * 0.8; ctx.strokeStyle = a.box === 'dark' ? (a.color === '#111111' ? '#888' : a.color) : a.color; ctx.stroke(); }
+  ctx.fillStyle = textCol; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = '700 ' + g.fs + 'px ' + FONT;
+  const th = g.lh * g.lines.length;
+  g.lines.forEach((l, i) => ctx.fillText(l, cx, cy - th / 2 + g.lh * (i + 0.5) + g.fs * 0.04));
+  ctx.restore();
+  return g;
+}
 const FONT = '-apple-system,"Segoe UI",Roboto,"Noto Sans Thai",sans-serif';
 const isLight = c => /^#f/i.test(c) || c === '#ffb300';
 
@@ -1457,6 +1537,22 @@ function drawDim(ctx, W, a) {
 /* วาดทั้งหมด (พรีวิวและไฟล์ที่บันทึก) – sel = รายการที่เลือก (-1 = ไม่วาดจุดจับ) */
 function drawAnnos(ctx, W, list, sel) {
   list.forEach((a, idx) => {
+    if (isCall(a)) {
+      const g = drawCallout(ctx, W, a);
+      if (idx === sel) {
+        const col = a.lock ? '#9a9aa0' : '#ffb300';
+        ctx.save(); ctx.setLineDash([W * 0.012, W * 0.01]); ctx.lineWidth = W * 0.004; ctx.strokeStyle = col;
+        ctx.strokeRect(a.x * W - g.w / 2 - W * 0.012, a.y * W - g.h / 2 - W * 0.012, g.w + W * 0.024, g.h + W * 0.024);
+        ctx.setLineDash([]);
+        if (!a.lock) {                                  // จุดจับปลายลูกศร
+          ctx.beginPath(); ctx.arc(a.tx * W, a.ty * W, W * 0.025, 0, 2 * Math.PI);
+          ctx.fillStyle = 'rgba(255,179,0,.25)'; ctx.fill(); ctx.lineWidth = W * 0.005; ctx.stroke();
+        }
+        ctx.restore();
+        if (a.lock) lockMark(ctx, W, a.x * W + g.w / 2, a.y * W - g.h / 2);
+      }
+      return;
+    }
     if (isLabel(a)) {
       const g = drawLabel(ctx, W, a);
       if (idx === sel) {
@@ -1510,13 +1606,26 @@ function snap(a, end) {                                 // เกือบแน
 }
 function hitTest(pt) {
   const list = annos(), R = 28 / pt.px, W = $('cAnno').width;
-  if (annoSel >= 0 && list[annoSel] && !isLabel(list[annoSel]) && !list[annoSel].lock) {
+  const sa = list[annoSel];
+  if (isCall(sa) && !sa.lock && Math.hypot(pt.u - sa.tx, pt.v - sa.ty) < R) return { i: annoSel, part: 3 };
+  if (annoSel >= 0 && sa && !sa.type && !sa.lock) {
     const a = list[annoSel];
     if (Math.hypot(pt.u - a.x1, pt.v - a.y1) < R) return { i: annoSel, part: 1 };
     if (Math.hypot(pt.u - a.x2, pt.v - a.y2) < R) return { i: annoSel, part: 2 };
   }
   for (let i = list.length - 1; i >= 0; i--) {
     const a = list[i];
+    if (isCall(a)) {
+      const g = callGeom(cN, W, a), m = R * W * 0.4;
+      if (Math.abs((pt.u - a.x) * W) < g.w / 2 + m && Math.abs((pt.v - a.y) * W) < g.h / 2 + m) return { i, part: 0 };   // กล่อง = ย้ายกล่อง
+      const st = callStart(a, W, g);
+      if (st) {                                         // ตัวเส้น = ย้ายทั้งชุด
+        const sx = st.x / W, sy = st.y / W, dx = a.tx - sx, dy = a.ty - sy, L2 = dx * dx + dy * dy || 1e-9;
+        const t = clamp(((pt.u - sx) * dx + (pt.v - sy) * dy) / L2, 0, 1);
+        if (Math.hypot(pt.u - (sx + t * dx), pt.v - (sy + t * dy)) < R * 0.7) return { i, part: 4 };
+      }
+      continue;
+    }
     if (isLabel(a)) {
       const g = labelGeom(cN, W, a), t = -(a.rot || 0) * Math.PI / 180;
       const dx = (pt.u - a.x) * W, dy = (pt.v - a.y) * W;
@@ -1543,7 +1652,7 @@ function annoDown(e) {
     aDrag = { pending: true, hit: h ? h.i : -1, u: pt.u, v: pt.v };
   }
   annoUI(); drawAnnoLayer();
-  if (aDrag.part) showLoupe(pt);
+  if (aDrag.part === 1 || aDrag.part === 2 || aDrag.part === 3) showLoupe(pt);
 }
 function annoMove(e) {
   if (!aDrag) return;
@@ -1557,6 +1666,13 @@ function annoMove(e) {
   }
   const a = annos()[annoSel], o = aDrag.orig;
   if (!a) return;
+  if (isCall(a)) {
+    const du = pt.u - aDrag.u, dv = pt.v - aDrag.v;
+    if (aDrag.part === 3) { a.tx = pt.u; a.ty = pt.v; drawAnnoLayer(); showLoupe({ u: a.tx, v: a.ty, px: pt.px }); return; }
+    a.x = clamp(o.x + du, 0, 1); a.y = clamp(o.y + dv, 0, 1);
+    if (aDrag.part === 4) { a.tx = clamp(o.tx + du, 0, 1); a.ty = clamp(o.ty + dv, 0, 1); }
+    drawAnnoLayer(); return;
+  }
   if (aDrag.part === 0) {
     const du = pt.u - aDrag.u, dv = pt.v - aDrag.v;
     if (isLabel(a)) { a.x = clamp(o.x + du, 0, 1); a.y = clamp(o.y + dv, 0, 1); }
@@ -1598,12 +1714,20 @@ function showLoupe(pt) {
 /* ---------- แผงแก้ไข ---------- */
 function annoUI() {
   const list = annos(), a = list[annoSel];
-  $('annoEmpty').hidden = !!a; $('annoEdit').hidden = !a || isLabel(a); $('labelEdit').hidden = !isLabel(a);
+  $('annoEmpty').hidden = !!a; $('annoEdit').hidden = !a || !!a.type; $('labelEdit').hidden = !isLabel(a); $('callEdit').hidden = !isCall(a);
   $('aLock').disabled = $('aDel').disabled = !a;
   $('aLock').innerHTML = a && a.lock ? '🔒<small>ล็อกอยู่</small>' : '🔓<small>ล็อก</small>';
   $('aLock').classList.toggle('on', !!(a && a.lock));
   $('annoCount').textContent = list.length && a ? 'รายการที่ ' + (annoSel + 1) + '/' + list.length : '';
   if (!a) return;
+  if (isCall(a)) {
+    if (document.activeElement !== $('cText')) $('cText').value = a.text || '';
+    document.querySelectorAll('#cBox button').forEach(b => b.classList.toggle('on', b.dataset.b === a.box));
+    document.querySelectorAll('#cHead button').forEach(b => b.classList.toggle('on', b.dataset.h === a.head));
+    document.querySelectorAll('#cColor button').forEach(b => b.classList.toggle('on', b.dataset.c === a.color));
+    $('cSize').value = a.size; $('vCSize').textContent = a.size;
+    return;
+  }
   if (isLabel(a)) {
     if (document.activeElement !== $('lText')) $('lText').value = a.text || '';
     document.querySelectorAll('#lStyleSeg button').forEach(b => b.classList.toggle('on', b.dataset.s === a.style));
@@ -1623,7 +1747,8 @@ function annoSet(k, v) {                                // แก้รายก
   const a = annos()[annoSel]; if (!a) return;
   a[k] = v;
   if (k !== 'lock') {
-    if (isLabel(a)) { lStyle[k] = v; lsSet('lStyle', lStyle); }
+    if (isCall(a)) { cStyle[k] = v; lsSet('cStyle', cStyle); }
+    else if (isLabel(a)) { lStyle[k] = v; lsSet('lStyle', lStyle); }
     else { aStyle[k] = v; lsSet('aStyle', aStyle); }
   }
   persist(photos[cur]); annoUI(); drawAnnoLayer();
@@ -1659,6 +1784,17 @@ $('lDup').onclick = () => {
 };
 // แถบเครื่องมือ
 $('aAddLine').onclick = () => addItem(Object.assign({}, aStyle, { x1: 0.3, y1: 0.85, x2: 0.7, y2: 0.85, lock: false }));
+$('aAddCall').onclick = () => addItem(Object.assign({}, cStyle, { type: 'callout', x: 0.26, y: 0.2, tx: 0.5, ty: 0.5, lock: false }));
+$('cText').addEventListener('input', e => annoSet('text', e.target.value));
+document.querySelectorAll('#cPresets button').forEach(b => b.onclick = () => annoSet('text', b.dataset.t.replace(/\|/g, '\n')));
+document.querySelectorAll('#cBox button').forEach(b => b.onclick = () => annoSet('box', b.dataset.b));
+document.querySelectorAll('#cHead button').forEach(b => b.onclick = () => annoSet('head', b.dataset.h));
+document.querySelectorAll('#cColor button').forEach(b => b.onclick = () => annoSet('color', b.dataset.c));
+$('cSize').addEventListener('input', e => annoSet('size', +e.target.value));
+$('cDup').onclick = () => {
+  const a = annos()[annoSel]; if (!a) return;
+  addItem(Object.assign({}, a, { lock: false, y: clamp(a.y + 0.14, 0, 1) }));
+};
 $('aAddLabel').onclick = () => addItem(Object.assign({}, lStyle, { type: 'label', x: 0.78, y: 0.14, lock: false }));
 $('aLock').onclick = () => { const a = annos()[annoSel]; if (a) annoSet('lock', !a.lock); };
 $('aDel').onclick = () => {
