@@ -1,5 +1,47 @@
 // ---------- Runs inside the product page: Shopee / Taobao / Tmall (must be self-contained) ----------
 function scanShopeePage() {
+  // ---------- Facebook (runs in the page's own world so it can read what fb-hook.js collected) ----------
+  if (/(^|\.)facebook\.com$/.test(location.hostname)) {
+    const html = document.documentElement.innerHTML;
+    try { window.__smdFbCollect && window.__smdFbCollect(html); } catch (e) {}
+    const store = window.__smdFbVideos || {};
+    // Fallback parse of the page HTML if the hook isn't there (e.g. right after installing)
+    if (!Object.keys(store).length) {
+      for (const m of html.matchAll(/"progressive_url":"((?:[^"\\]|\\.)*)"[^}]*?"quality":"([A-Za-z0-9]+)"/g)) {
+        try { const u = JSON.parse('"' + m[1] + '"'); store["p" + Object.keys(store).length] = { [m[2].toUpperCase()]: u }; } catch (e) {}
+      }
+    }
+    // Put videos whose id appears on screen first (the post you're looking at), then newest
+    const onScreen = (id) => {
+      const el = document.querySelector(`a[href*="${id}"], [data-video-id="${id}"]`);
+      if (!el) return 1e9;
+      const r = el.getBoundingClientRect();
+      return Math.abs(r.top + r.height / 2 - innerHeight / 2);
+    };
+    const videos = Object.entries(store)
+      .sort((a, b) => onScreen(a[0]) - onScreen(b[0]) || (b[1].at || 0) - (a[1].at || 0))
+      .map(([, v]) => v.HD || v.SD)
+      .filter(Boolean);
+
+    const images = [];
+    const seen = new Set();
+    document.querySelectorAll("img").forEach(img => {
+      const src = img.currentSrc || img.src || "";
+      if (!/scontent[^/]*\.fbcdn\.net|fbcdn\.net\/v\//.test(src)) return;
+      if (/static\.xx\.fbcdn|emoji|rsrc\.php/.test(src)) return;
+      const key = (src.split("?")[0].split("/").pop() || src);
+      if (seen.has(key)) return;
+      seen.add(key);
+      images.push(src);
+    });
+
+    const title = (document.querySelector('[role="dialog"] h2, [role="main"] h1, [role="main"] h2')?.innerText
+      || document.title).replace(/^\(\d+\+?\)\s*/, "").replace(/\s*\|\s*Facebook$/i, "").trim();
+    const stamp = new Date().toLocaleString("sv-SE").slice(0, 16).replace(/[: ]/g, "-");
+    return { site: "Facebook", title: /^facebook$/i.test(title) || !title ? "Facebook " + stamp : title,
+             desc: "", url: location.href, images, videos };
+  }
+
   const host = location.hostname;
   const site = /taobao\.com$/.test(host) ? "Taobao" : /tmall\.(com|hk)$/.test(host) ? "Tmall" : "Shopee";
   const images = new Map(); // key -> full-res url
@@ -185,13 +227,14 @@ async function scan() {
   $("status").textContent = "กำลังสแกนหน้านี้…";
 
   const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!activeTab?.url || !/(shopee\.|taobao\.com|tmall\.(com|hk))/i.test(new URL(activeTab.url).hostname)) {
-    $("status").textContent = "กรุณาเปิดหน้าสินค้าใน Shopee, Taobao หรือ Tmall ก่อน แล้วกดไอคอนส่วนขยายอีกครั้ง\n\nหรือกด 🪙 Coins ด้านบน เพื่อตั้งค่าเช็คอินรับเหรียญอัตโนมัติ";
+  if (!activeTab?.url || !/(shopee\.|taobao\.com|tmall\.(com|hk)|facebook\.com)/i.test(new URL(activeTab.url).hostname)) {
+    $("status").textContent = "กรุณาเปิดหน้าสินค้าใน Shopee, Taobao, Tmall หรือโพสต์ใน Facebook ก่อน แล้วกดไอคอนส่วนขยายอีกครั้ง\n\nหรือกด 🪙 Coins ด้านบน เพื่อตั้งค่าเช็คอินรับเหรียญอัตโนมัติ";
     return;
   }
   try {
     const [res] = await chrome.scripting.executeScript({
-      target: { tabId: activeTab.id }, func: scanShopeePage
+      target: { tabId: activeTab.id }, func: scanShopeePage,
+      world: /facebook\.com/i.test(new URL(activeTab.url).hostname) ? "MAIN" : "ISOLATED"
     });
     data = res.result;
   } catch (e) {

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Shopee & Taobao Media Downloader",
-  "version": "1.12.0",
-  "description": "ดาวน์โหลดรูปและวิดีโอจาก Shopee, Taobao, Tmall • ลิงก์ Shopee Affiliate • เลือกรูปดีที่สุด • ส่งรูป + Prompt ไปเจนวิดีโอใน Google Flow • ส่งวิดีโอขึ้น Shopee Video • เช็คอิน Shopee Coins อัตโนมัติ",
+  "name": "Shopee · Taobao · Facebook Downloader",
+  "version": "1.13.0",
+  "description": "ดาวน์โหลดรูปและวิดีโอจาก Shopee, Taobao, Tmall, Facebook • ลิงก์ Shopee Affiliate • เลือกรูปดีที่สุด • ส่งรูป + Prompt ไปเจนวิดีโอใน Google Flow • ส่งวิดีโอขึ้น Shopee Video • เช็คอิน Shopee Coins อัตโนมัติ",
   "permissions": [
     "activeTab",
     "scripting",
@@ -23,7 +23,9 @@
     "https://seller.shopee.co.th/*",
     "https://storage.googleapis.com/*",
     "https://*.googleusercontent.com/*",
-    "https://flow-content.google/*"
+    "https://flow-content.google/*",
+    "https://*.facebook.com/*",
+    "https://*.fbcdn.net/*"
   ],
   "icons": {
     "16": "icon16.png",
@@ -32,7 +34,7 @@
   },
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Shopee & Taobao Media Downloader",
+    "default_title": "Shopee · Taobao · Facebook Downloader",
     "default_icon": {
       "16": "icon16.png",
       "48": "icon48.png",
@@ -72,6 +74,16 @@
         "seller-video.js"
       ],
       "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://*.facebook.com/*"
+      ],
+      "js": [
+        "fb-hook.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
     }
   ]
 }
