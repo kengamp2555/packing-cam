@@ -338,7 +338,9 @@ function promptOptions() {
     aspect: $("pAspect").value,
     length: $("pTarget").value === "flow" && $("flowModel").value === "veo-lite" ? 8 : 10,
     forFlow: $("pTarget").value === "flow",
-    faithful: $("pTarget").value === "flow" && $("flowMode").value === "frames",
+    faithful: $("pTarget").value !== "flow" ? false
+      : $("flowMode").value === "frames-dynamic" ? "dynamic"
+      : $("flowMode").value === "frames",
     lang: $("pLang").value,
     perScene: $("pPerScene").checked,
     refFile
@@ -434,7 +436,7 @@ async function imagesForFlow() {
     imgs.forEach(u => selected.images.add(u));
   }
   // First-frame mode uses only the single best picture
-  return imgs.slice(0, $("flowMode").value === "frames" ? 1 : 3);
+  return imgs.slice(0, $("flowMode").value.startsWith("frames") ? 1 : 3);
 }
 
 $("flowSend").addEventListener("click", async () => {
@@ -542,13 +544,17 @@ $("capCopy").addEventListener("click", async () => {
   setTimeout(() => ($("capCopy").textContent = "📋 คัดลอก → ไปวางบน iPhone/iPad"), 3000);
 });
 
-try { $("flowMode").value = localStorage.getItem("flowMode") || "frames"; } catch {}
+try {
+  // v1.12: move everyone once to the new "real + dynamic" default
+  if (localStorage.getItem("flowModeV") !== "2") { localStorage.setItem("flowMode", "frames-dynamic"); localStorage.setItem("flowModeV", "2"); }
+  $("flowMode").value = localStorage.getItem("flowMode") || "frames-dynamic";
+} catch {}
 $("flowMode").addEventListener("change", () => {
   try { localStorage.setItem("flowMode", $("flowMode").value); } catch {}
-  $("pScenes").disabled = $("flowMode").value === "frames" && $("pTarget").value === "flow";
+  $("pScenes").disabled = $("flowMode").value.startsWith("frames") && $("pTarget").value === "flow";
   updatePrompt();
 });
-$("pScenes").disabled = $("flowMode").value === "frames" && $("pTarget").value === "flow";
+$("pScenes").disabled = $("flowMode").value.startsWith("frames") && $("pTarget").value === "flow";
 $("pTarget").addEventListener("change", () => {
-  $("pScenes").disabled = $("flowMode").value === "frames" && $("pTarget").value === "flow";
+  $("pScenes").disabled = $("flowMode").value.startsWith("frames") && $("pTarget").value === "flow";
 });

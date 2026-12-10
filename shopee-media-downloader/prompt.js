@@ -88,7 +88,47 @@ function buildFaithfulPrompt(opt) {
   ].join("\n");
 }
 
+// 🎯✨ Real + dynamic: starts on the real photo (so the product is anchored), then the flat photo
+// becomes a 3D product shot with camera moves, light and a short demo of what it does.
+function buildDynamicPrompt(opt) {
+  const len = Number(opt.length) || 8;
+  const ar = ASPECTS[opt.aspect]?.[opt.lang] || opt.aspect;
+  const st = STYLES[opt.style || "studio"][opt.lang === "th" ? "th" : "en"];
+  const title = (opt.title || "").replace(/\s+/g, " ").trim();
+  const use = (opt.desc || "").replace(/\s+/g, " ").trim().slice(0, 160);
+  const t = (x) => fmt(Math.round(len * x * 10) / 10);
+  if (opt.lang === "th") return [
+    `เริ่มจากรูปสินค้าที่อัปโหลดทุกประการ (ภาพแรกห้ามเปลี่ยน) แล้วทำให้มีชีวิตขึ้นมา`,
+    `สินค้า: "${title}"`,
+    use ? `การใช้งาน/จุดเด่น: ${use}` : "",
+    ``,
+    `วิดีโอโฆษณา ${len} วินาที ${ar} ช็อตเดียวต่อเนื่อง มีพลังแต่ลื่นไหล`,
+    `0–${t(0.25)} วิ: ภาพนิ่งค่อยๆ มีมิติ กล้องดันเข้า สินค้ากลายเป็นวัตถุ 3 มิติจริง วาง${st.set} ข้อความและกราฟิกในรูปค่อยๆ จางหาย เหลือแต่สินค้าจริง`,
+    `${t(0.25)}–${t(0.75)} วิ: กล้องหมุนเป็นแนวโค้งรอบสินค้าประมาณ 45° แสงกวาดผ่านผิววัสดุ เห็นเงาสะท้อนคมชัด แสดงจุดเด่นการใช้งานจริงสั้นๆ (เช่น มือหยิบใช้อย่างเป็นธรรมชาติ หรือใส่ของที่สินค้าออกแบบมาให้ใส่)`,
+    `${t(0.75)}–${len} วิ: จบด้วยภาพโคลสอัปสินค้าแบบสโลว์โมชัน พื้นหลังสะอาด`,
+    ``,
+    `ความเหมือนของสินค้า (สำคัญที่สุด): รูปทรง สัดส่วน สี ความใส จำนวนชิ้น ชิ้นส่วน ขา/ข้อต่อ โลโก้ ต้องเหมือนในรูปตลอดทั้งคลิป ห้ามเปลี่ยนเป็นสินค้าประเภทอื่น ห้ามเพิ่มหรือตัดชิ้นส่วน มือและของที่ใส่ได้เฉพาะตอนสาธิตการใช้งาน`,
+    `ห้ามสร้างตัวอักษรหรือคำบรรยายใหม่`,
+    `หลีกเลี่ยง: สินค้าบิดเบี้ยว ละลาย ชิ้นส่วนเกิน นิ้วผิดรูป ภาพกระพริบ ตัดฉาก`
+  ].filter((l, i, a) => l !== "" || a[i - 1] !== "").join("\n");
+  return [
+    `Start exactly on the uploaded product photo (first frame unchanged), then bring it to life.`,
+    `Product: "${title}"`,
+    use ? `What it is for / key feature: ${use}` : "",
+    ``,
+    `${len}-second commercial, ${ar}, one continuous shot, energetic but smooth.`,
+    `0–${t(0.25)}s: the flat photo gains depth — the camera pushes in and the product becomes a real 3D object ${st.set}; any graphics and text from the photo fade away so only the real product remains.`,
+    `${t(0.25)}–${t(0.75)}s: dynamic camera arc of about 45° around the product, a light sweep across its material with crisp reflections; briefly show its key feature in real use (for example a hand using it naturally, or it holding the items it is designed for).`,
+    `${t(0.75)}–${len}s: end on a slow-motion hero close-up of the product on a clean background.`,
+    ``,
+    `PRODUCT FIDELITY (highest priority): shape, proportions, colors, transparency, number of pieces, parts, legs/connectors and logo stay exactly as in the photo for the whole clip. Never turn it into a different kind of product, never add or remove parts. Hands and contents appear only during the short use demo.`,
+    `Do not generate any new text or captions.`,
+    `Avoid: morphing, melting, extra parts, distorted fingers, flicker, cuts.`
+  ].filter((l, i, a) => l !== "" || a[i - 1] !== "").join("\n");
+}
+
 function buildVideoPrompt(opt) {
+  if (opt.faithful === "dynamic") return buildDynamicPrompt(opt);
   if (opt.faithful) return buildFaithfulPrompt(opt);
   const { title, desc, scenes, style, aspect, lang, refFile, perScene } = opt;
   const len = Number(opt.length) || 10; // total seconds (Google Flow / Veo = 8)

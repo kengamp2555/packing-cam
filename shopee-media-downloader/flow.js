@@ -276,7 +276,7 @@
     log(`งาน: ${job.title || "สินค้า"} · รูป ${job.images.length} รูป`);
     try {
       await openProject();
-      const mode = job.mode || "frames";
+      const mode = (job.mode || "frames").startsWith("frames") ? "frames" : "ingredients";
       await setSettings(job.aspect || "9:16", job.model || "veo-lite", mode);
       let added = 0;
       if (mode === "frames") {
