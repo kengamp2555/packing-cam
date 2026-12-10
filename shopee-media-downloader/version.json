@@ -1,5 +1,5 @@
 {
-  "version": "1.10.0",
+  "version": "1.11.0",
   "zip": "https://kengamp2555.github.io/packing-cam/shopee-media-downloader/shopee-media-downloader.zip",
-  "notes": "เลือกโมเดล Flow: Veo 3.1 Lite 720p (10 เครดิต) เป็นค่าเริ่มต้น • ช่องแคปชั่น+แฮชแท็ก คัดลอกไปวางบน iPhone/iPad"
+  "notes": "🎯 โหมดสมจริงสุด: ใช้รูปสินค้าเป็นภาพแรกของวิดีโอ (Frames) + prompt ล็อกสินค้าไม่ให้เพี้ยน"
 }

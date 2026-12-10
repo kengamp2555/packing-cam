@@ -90,14 +90,14 @@
     return m;
   }
 
-  async function setSettings(aspect, model) {
+  async function setSettings(aspect, model, mode) {
     const trigger = await waitFor(() => document.querySelector('[aria-label="Settings trigger"]'), 10000);
     if (!trigger) { log("⚠️ หาปุ่มตั้งค่าไม่เจอ – ข้ามไป (ตรวจเองว่าเป็น Video · Ingredients)", "err"); return; }
     trigger.click();
     await sleep(800);
     const m = await chooseModel(model);
     const resolution = m?.resolution;
-    const want = [/^\S*\s*Video$/i, /Ingredients$/i, new RegExp(aspect.replace(":", "\\:") + "$"), /^x1$/i];
+    const want = [/^\S*\s*Video$/i, mode === "frames" ? /Frames$/i : /Ingredients$/i, new RegExp(aspect.replace(":", "\\:") + "$"), /^x1$/i];
     for (const re of want) {
       const b = [...document.querySelectorAll('button[role="radio"]')].find(x => visible(x) && re.test(txt(x)));
       if (!b) { log(`⚠️ ไม่พบตัวเลือก ${re.source}`, "err"); continue; }
@@ -121,12 +121,65 @@
     await sleep(400);
   }
 
+  // Which button opens the asset picker: the ingredients "+" (default) or the first-frame slot
+  let pickerOpener = () => document.querySelector('[aria-label="Add ingredients to the prompt box"]');
+
   async function openPicker() {
     if (pickerOpen()) return true;
-    const add = document.querySelector('[aria-label="Add ingredients to the prompt box"]');
-    if (!add) throw new Error('หาปุ่ม "Add ingredients" ไม่เจอ');
+    const add = pickerOpener();
+    if (!add) throw new Error("หาปุ่มเพิ่มรูปในช่อง prompt ไม่เจอ");
     add.click();
     return !!(await waitFor(pickerOpen, 8000));
+  }
+
+  // ---- Frames mode: the composer shows a first-frame slot ----
+  function composer() {
+    let c = promptBox();
+    for (let i = 0; i < 8 && c && !c.querySelector('[aria-label="Start generation"]'); i++) c = c.parentElement;
+    return c || document.body;
+  }
+  const composerImgs = () => composer().querySelectorAll("img").length;
+  function firstFrameSlot() {
+    const known = /Settings trigger|Start generation|Flow agent|Clear prompt|Ingredient$/i;
+    const btns = [...composer().querySelectorAll('button, [role="button"]')].filter(b => visible(b) && !known.test(b.getAttribute("aria-label") || ""));
+    const label = (b) => (b.getAttribute("aria-label") || "") + " " + txt(b);
+    return btns.find(b => /first frame|start(ing)? frame|frame 1|เฟรมแรก|ภาพแรก|ภาพเริ่มต้น/i.test(label(b)))
+      || btns.find(b => /frame|เฟรม/i.test(label(b)) && !/last|end|สุดท้าย/i.test(label(b)))
+      || null;
+  }
+
+  async function setFirstFrame(img) {
+    const slot = await waitFor(firstFrameSlot, 6000);
+    if (!slot) return false;
+    log("พบช่องภาพแรก (First frame) ✓");
+    pickerOpener = firstFrameSlot;
+    const before = composerImgs();
+    await uploadImages([img]);
+    const base = img.name.replace(/\.\w+$/, "");
+    await openPicker();
+    const opt = await waitFor(() => assetOptions().find(o => txt(o).includes(base) && !/Uploading/i.test(txt(o))), 15000);
+    if (!opt) return false;
+    opt.click();
+    let ok = await waitFor(() => composerImgs() > before, 4000);
+    if (!ok) {
+      const btn = byText("button", /^(Add to prompt|Select|Use|Done|เลือก|ใช้)$/i);
+      if (btn) { btn.click(); ok = await waitFor(() => composerImgs() > before, 4000); }
+    }
+    if (pickerOpen()) document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    log(ok ? "ใส่รูปสินค้าเป็นภาพแรกแล้ว ✓" : "⚠️ ใส่ภาพแรกไม่สำเร็จ", ok ? "ok" : "err");
+    return ok;
+  }
+
+  async function switchToIngredients() {
+    const trigger = document.querySelector('[aria-label="Settings trigger"]');
+    trigger?.click();
+    await sleep(700);
+    const b = [...document.querySelectorAll('button[role="radio"]')].find(x => visible(x) && /Ingredients$/i.test(txt(x)));
+    if (b && b.getAttribute("aria-checked") !== "true") { b.click(); await sleep(500); }
+    trigger?.click();
+    await sleep(400);
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    pickerOpener = () => document.querySelector('[aria-label="Add ingredients to the prompt box"]');
   }
 
   async function uploadImages(images) {
@@ -220,9 +273,20 @@
     log(`งาน: ${job.title || "สินค้า"} · รูป ${job.images.length} รูป`);
     try {
       await openProject();
-      await setSettings(job.aspect || "9:16", job.model || "veo-lite");
-      await uploadImages(job.images);
-      const added = await addIngredients(job.images);
+      const mode = job.mode || "frames";
+      await setSettings(job.aspect || "9:16", job.model || "veo-lite", mode);
+      let added = 0;
+      if (mode === "frames") {
+        if (await setFirstFrame(job.images[0])) added = 1;
+        else {
+          log("⚠️ ใช้โหมดภาพแรกไม่ได้ — สลับไปใช้ Ingredients (prompt ยังเป็นแบบสมจริง)", "err");
+          await switchToIngredients();
+        }
+      }
+      if (!added) {
+        await uploadImages(job.images);
+        added = await addIngredients(job.images);
+      }
       const typed = await typePrompt(job.prompt);
       if (job.autoGenerate && added > 0 && typed) await generate();
       else log('พร้อมแล้ว — ตรวจรูป + prompt แล้วกดปุ่ม → (Start generation) เอง', "ok");

@@ -338,6 +338,7 @@ function promptOptions() {
     aspect: $("pAspect").value,
     length: $("pTarget").value === "flow" && $("flowModel").value === "veo-lite" ? 8 : 10,
     forFlow: $("pTarget").value === "flow",
+    faithful: $("pTarget").value === "flow" && $("flowMode").value === "frames",
     lang: $("pLang").value,
     perScene: $("pPerScene").checked,
     refFile
@@ -432,7 +433,8 @@ async function imagesForFlow() {
     data.bestRank = imgs;
     imgs.forEach(u => selected.images.add(u));
   }
-  return imgs.slice(0, 3);
+  // First-frame mode uses only the single best picture
+  return imgs.slice(0, $("flowMode").value === "frames" ? 1 : 3);
 }
 
 $("flowSend").addEventListener("click", async () => {
@@ -451,6 +453,7 @@ $("flowSend").addEventListener("click", async () => {
       prompt: $("pOut").value,
       aspect,
       model: $("flowModel").value,
+      mode: $("flowMode").value,
       autoGenerate: $("flowAuto").checked
     });
     $("flowStatus").textContent = res?.ok
@@ -537,4 +540,15 @@ $("capCopy").addEventListener("click", async () => {
   await saveCaption();
   $("capCopy").textContent = "✅ คัดลอกแล้ว — ไปกดวางบน iPhone/iPad ได้เลย";
   setTimeout(() => ($("capCopy").textContent = "📋 คัดลอก → ไปวางบน iPhone/iPad"), 3000);
+});
+
+try { $("flowMode").value = localStorage.getItem("flowMode") || "frames"; } catch {}
+$("flowMode").addEventListener("change", () => {
+  try { localStorage.setItem("flowMode", $("flowMode").value); } catch {}
+  $("pScenes").disabled = $("flowMode").value === "frames" && $("pTarget").value === "flow";
+  updatePrompt();
+});
+$("pScenes").disabled = $("flowMode").value === "frames" && $("pTarget").value === "flow";
+$("pTarget").addEventListener("change", () => {
+  $("pScenes").disabled = $("flowMode").value === "frames" && $("pTarget").value === "flow";
 });

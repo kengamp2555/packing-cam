@@ -57,7 +57,39 @@ function sceneText(key, lang, s) {
 
 function fmt(n) { return Number.isInteger(n) ? `${n}` : n.toFixed(1); }
 
+// 🎯 "As real as possible": the uploaded photo is the first frame; only the camera moves.
+function buildFaithfulPrompt(opt) {
+  const len = Number(opt.length) || 8;
+  const ar = ASPECTS[opt.aspect]?.[opt.lang] || opt.aspect;
+  const title = (opt.title || "").replace(/\s+/g, " ").trim();
+  if (opt.lang === "th") return [
+    `ทำให้รูปสินค้านี้เคลื่อนไหว — ภาพแรกของวิดีโอต้องเป็นรูปที่อัปโหลดทุกประการ`,
+    `สินค้า: "${title}"`,
+    ``,
+    `ช็อตเดียวต่อเนื่อง ${len} วินาที ${ar} ไม่มีการตัดฉาก`,
+    `กล้องดันเข้าช้ามากและนุ่มนวล มีพารัลแลกซ์เล็กน้อย (ซูมไม่เกินประมาณ 10%) แสงสตูดิโอนุ่มกวาดผ่านสินค้าช้าๆ ให้เห็นผิววัสดุตามรูปจริง`,
+    ``,
+    `สินค้าต้องอยู่นิ่งและเหมือนเดิมทุกประการ: รูปทรง จำนวนชิ้น สี ความใส ชิ้นส่วน ฉลาก โลโก้ ตัวอักษร และตัวเลขขนาด ต้องตรงกับรูป ห้ามเพิ่ม ลบ สลับตำแหน่ง หรือเปลี่ยนชิ้นใดๆ ห้ามใส่ของลงในสินค้า ห้ามมีมือหรือคน ห้ามเพิ่มวัตถุใหม่ ห้ามเปลี่ยนพื้นหลังหรือฉาก`,
+    `ตัวอักษรและกราฟิกที่มีอยู่ในรูปต้องคมชัดและไม่เปลี่ยน ห้ามสร้างตัวอักษรใหม่`,
+    ``,
+    `หลีกเลี่ยง: สินค้าบิดเบี้ยว ละลาย เปลี่ยนรูป ชิ้นส่วนเกินหรือหาย เปลี่ยนเป็นสินค้าประเภทอื่น ภาพกระพริบ การตัดฉาก`
+  ].join("\n");
+  return [
+    `Animate this exact product photo. The first frame must be the uploaded image, unchanged.`,
+    `Product: "${title}"`,
+    ``,
+    `One continuous ${len}-second shot, ${ar}, no cuts.`,
+    `Very slow, smooth camera push-in with a slight parallax (no more than about 10% zoom). Soft studio light sweeps gently across the product to reveal its real material and finish, exactly as in the photo.`,
+    ``,
+    `The product stays perfectly still and identical: same shape, number of pieces, colors, transparency, parts, labels, logo, printed text and dimension marks as in the image. Do not add, remove, rearrange or replace anything. Do not put anything inside the product. No hands, no people, no new objects, no new background, no scene change.`,
+    `Keep all existing text and graphics in the image sharp and unchanged; do not generate any new text.`,
+    ``,
+    `Avoid: morphing, melting, warping, extra or missing parts, turning it into a different kind of product, flicker, cuts.`
+  ].join("\n");
+}
+
 function buildVideoPrompt(opt) {
+  if (opt.faithful) return buildFaithfulPrompt(opt);
   const { title, desc, scenes, style, aspect, lang, refFile, perScene } = opt;
   const len = Number(opt.length) || 10; // total seconds (Google Flow / Veo = 8)
   const s = STYLES[style][lang];
