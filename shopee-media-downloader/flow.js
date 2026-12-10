@@ -139,31 +139,34 @@
     return c || document.body;
   }
   const composerImgs = () => composer().querySelectorAll("img").length;
+  // Frames mode shows two slots in the composer: "Start" (first frame) and "End" (last frame),
+  // each a .frame-trigger holding an empty-chip button until an image is set.
+  const startTrigger = () => [...composer().querySelectorAll(".frame-trigger")].filter(visible)[0] || null;
   function firstFrameSlot() {
-    const known = /Settings trigger|Start generation|Flow agent|Clear prompt|Ingredient$/i;
-    const btns = [...composer().querySelectorAll('button, [role="button"]')].filter(b => visible(b) && !known.test(b.getAttribute("aria-label") || ""));
+    const t = startTrigger();
+    if (t) return t.querySelector("button") || t;
     const label = (b) => (b.getAttribute("aria-label") || "") + " " + txt(b);
-    return btns.find(b => /first frame|start(ing)? frame|frame 1|เฟรมแรก|ภาพแรก|ภาพเริ่มต้น/i.test(label(b)))
-      || btns.find(b => /frame|เฟรม/i.test(label(b)) && !/last|end|สุดท้าย/i.test(label(b)))
-      || null;
+    return [...composer().querySelectorAll("button")].filter(visible)
+      .find(b => /^(Start|เริ่ม|เริ่มต้น|First frame|เฟรมแรก|ภาพแรก)$/i.test(label(b).trim())) || null;
   }
+  const startHasImage = () => !!startTrigger()?.querySelector("img");
 
   async function setFirstFrame(img) {
     const slot = await waitFor(firstFrameSlot, 6000);
     if (!slot) return false;
     log("พบช่องภาพแรก (First frame) ✓");
     pickerOpener = firstFrameSlot;
-    const before = composerImgs();
     await uploadImages([img]);
+    if (startHasImage()) { log("ใส่รูปสินค้าเป็นภาพแรกแล้ว ✓", "ok"); return true; }
     const base = img.name.replace(/\.\w+$/, "");
     await openPicker();
     const opt = await waitFor(() => assetOptions().find(o => txt(o).includes(base) && !/Uploading/i.test(txt(o))), 15000);
     if (!opt) return false;
     opt.click();
-    let ok = await waitFor(() => composerImgs() > before, 4000);
+    let ok = await waitFor(startHasImage, 5000);
     if (!ok) {
       const btn = byText("button", /^(Add to prompt|Select|Use|Done|เลือก|ใช้)$/i);
-      if (btn) { btn.click(); ok = await waitFor(() => composerImgs() > before, 4000); }
+      if (btn) { btn.click(); ok = await waitFor(startHasImage, 4000); }
     }
     if (pickerOpen()) document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     log(ok ? "ใส่รูปสินค้าเป็นภาพแรกแล้ว ✓" : "⚠️ ใส่ภาพแรกไม่สำเร็จ", ok ? "ok" : "err");

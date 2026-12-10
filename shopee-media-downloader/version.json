@@ -1,5 +1,5 @@
 {
-  "version": "1.11.0",
+  "version": "1.11.1",
   "zip": "https://kengamp2555.github.io/packing-cam/shopee-media-downloader/shopee-media-downloader.zip",
-  "notes": "🎯 โหมดสมจริงสุด: ใช้รูปสินค้าเป็นภาพแรกของวิดีโอ (Frames) + prompt ล็อกสินค้าไม่ให้เพี้ยน"
+  "notes": "แก้: โหมดสมจริงสุดหาช่องภาพแรก (Start) ใน Google Flow ไม่เจอ"
 }
