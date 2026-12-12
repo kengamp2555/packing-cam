@@ -1639,7 +1639,16 @@ function renderPending() {
         '<br><span class="trk">' + (it.track ? '📦 ' + esc(it.track) : '📦 (ยังไม่มีเลขพัสดุ)') + '</span>' +
         '<br>ออเดอร์ ' + esc(it.order) + ' • ' + esc(it.status) +
         (it.deadline ? '<br><span class="days">⏰ ยื่นข้อพิพาทได้ถึง ' + esc(it.deadline) + '</span>' : '') +
-        itemsHtml(it.items);
+        itemsHtml(it.items) +
+        '<div><span class="photoBtn skipBtn">⏭️ ข้าม (รับแล้ว แต่ลืมยิง)</span></div>';
+      const sb = li.querySelector('.skipBtn');
+      sb.onclick = () => {
+        if (!confirm('ยืนยันว่ารับของนี้แล้ว (ลืมยิง)?\n\n' + (it.track ? '📦 ' + it.track : 'ออเดอร์ ' + it.order) + '\n\nระบบจะบันทึกเป็น "รับแล้ว" (หมายเหตุ กดข้าม) และเอาออกจากรายการนี้')) return;
+        sb.textContent = '⏳ กำลังบันทึก…';
+        callApi('rskip', { track: it.track || '', order: it.order || '', by: S.staff || '' })
+          .then(() => { li.remove(); pendingData.items = (pendingData.items || []).filter(x => x !== it); $('recvMsg').textContent = '✅ บันทึกรับแล้ว (กดข้าม) ' + (it.track || it.order); })
+          .catch(e => { sb.textContent = '⏭️ ข้าม (รับแล้ว แต่ลืมยิง)'; alert('❌ ' + (e.message || e)); });
+      };
       $('recvList').appendChild(li);
     });
   }
