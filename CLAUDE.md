@@ -12,7 +12,7 @@ KengAmp electronics shop tools. Talk to the owner in Thai. Backends (Apps Script
 - `shopee-media-downloader/` — separate extension (own version.json/zip).
 - `taobao-momo.user.js` — Tampermonkey: Taobao/Momo → Import Tracker; on Shopee buyer site: add-shop/product panel, review helper (stars, text compose, untick show-name for every product), first image/video download (settings via Tampermonkey menu 📁 folder / 🖼️ which items, incl. `longest`). Bump `@version` every change.
 - `shopee-autoexport.user.js` — Tampermonkey: Shopee export + LnwShop add-product presets (`lnwPreset`).
-- `lnwstore-pos-*.user.js` — LnwShop ↔ POS helpers (`-stock`: fills reduce/add stock from POS `#pos=`/`#add=` links; `-sync`; `-add`). Bump `@version` every change.
+- `lnwstore-pos-*.user.js` — LnwShop ↔ POS helpers (`-stock` #pos=/#add= fill stock · `-sync` price/stock/weight → POS · `-add` new product · `-img` image links → POS · `-sku` #sku= fill product code · `-pid` #pidscan LnwShop ids → POS). Bump `@version` every change.
 
 ## Not in this repo
 - Label extension "ฉลาก Lazada/Shopee 1 หน้า" (lz-label, latest 0.7.4) — owner keeps the zip; ask for the current zip before editing.
