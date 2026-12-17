@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Shopee → Packing Cam: ส่งออกคืนสินค้า + รายรับอัตโนมัติ (+ LnwShop)
 // @namespace    packing-cam
-// @version      3.55
+// @version      3.56
 // @description  คืนสินค้า: รับคำขอจากแอป → Export 30 วัน → ส่งเข้า Drive · รายรับ: เปิดหน้า 'รายรับของฉัน' → ดึงไฟล์โอนแล้ว → นำเข้า FIN_ เอง
 // @match        https://seller.shopee.co.th/*
 // @match        https://a.lnwstore.com/*
@@ -2186,6 +2186,13 @@ var QRCode=R("index"),EC=R("QRErrorCorrectLevel");(typeof window!=="undefined"?w
     const after = k => { const i = a.indexOf(k); return i >= 0 ? a[i + 1] : ''; }, num = x => +String(x || '').replace(/,/g, '');
     const pick = re => { for (const x of a) { const m = re.exec(x); if (m) return m[1].trim(); } return ''; };
     const cn = a.some(x => /^CREDIT NOTE$/i.test(x));
+    // 🚚 ใบเสร็จค่าขนส่ง Lazada Express (THLPTR…) · ไม่มี VAT → ยอด = ตัวเลขแรกหลัง "Net Total Shipping Fee" · ระบบเก็บไฟล์อย่างเดียว ไม่ลงภาษีซื้อ
+    if (a.some(x => /^Shipping Fee Receipt$/i.test(x))) {
+      const k = a.findIndex(x => /^Net Total Shipping Fee/i.test(x)), amt = k >= 0 ? a.slice(k + 1).find(x => /^-?[\d,]+\.\d{2}$/.test(x)) : '';
+      const r = { type: 'RC', no: pick(/^Invoice No\.:\s*(\S+)/), date: pick(/^Invoice Date:\s*(\d{4}-\d{2}-\d{2})/), period: pick(/^Period:\s*(.+)$/), base: num(amt), vat: 0, total: num(amt), ref: '' };
+      if (!r.no || !r.date || !(r.base > 0)) throw new Error('อ่านยอดใบเสร็จค่าขนส่งไม่ได้ (' + [r.no, r.date, r.base].join(' / ') + ')');
+      return r;
+    }
     const r = { type: cn ? 'CN' : 'TI', no: pick(/^(?:Invoice No\.|Credit Note):\s*(\S+)/), date: pick(/^(?:Invoice Date|Date):\s*(\d{4}-\d{2}-\d{2})/),
       period: pick(/^Period:\s*(.+)$/), base: num(after('Total')), vat: num(after('7% (VAT)')), total: num(after('Total (Including Tax)')),
       ref: cn ? after('Refer to Tax Invoice Number#') : '' };
