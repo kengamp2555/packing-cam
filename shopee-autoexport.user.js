@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Shopee → Packing Cam: ส่งออกคืนสินค้า + รายรับอัตโนมัติ (+ LnwShop)
 // @namespace    packing-cam
-// @version      3.54
+// @version      3.55
 // @description  คืนสินค้า: รับคำขอจากแอป → Export 30 วัน → ส่งเข้า Drive · รายรับ: เปิดหน้า 'รายรับของฉัน' → ดึงไฟล์โอนแล้ว → นำเข้า FIN_ เอง
 // @match        https://seller.shopee.co.th/*
 // @match        https://a.lnwstore.com/*
@@ -1336,6 +1336,13 @@ var QRCode=R("index"),EC=R("QRErrorCorrectLevel");(typeof window!=="undefined"?w
     return { url, token };
   }
   GM_registerMenuCommand('⚙️ ตั้งค่าลิงก์/รหัส Packing Cam', () => settings(true));
+  // 🧾 ใบกำกับ Lazada ที่อ่านยอดไม่ได้ → แสดงข้อความที่อ่านจาก PDF ให้คัดลอกส่งผู้พัฒนา (ไม่มีรหัส/คุกกี้ · มีแค่ข้อความในใบกำกับ)
+  GM_registerMenuCommand('🧾 ดูข้อความ PDF Lazada ที่อ่านไม่ได้', () => {
+    const t = GM_getValue('lzFailText', ''); if (!t) { alert('ยังไม่มีใบที่อ่านไม่ได้'); return; }
+    const w = document.createElement('div'); w.style.cssText = 'position:fixed;inset:5% 10%;z-index:2147483647;background:#fff;border:2px solid #ee4d2d;border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:6px;box-shadow:0 8px 30px rgba(0,0,0,.3)';
+    w.innerHTML = '<b>🧾 ข้อความจาก PDF ที่อ่านยอดไม่ได้ — กด Ctrl+A, Ctrl+C แล้ววางส่งให้ Claude</b><textarea style="flex:1;font:12px monospace" readonly></textarea><button style="align-self:flex-end;padding:4px 14px">ปิด</button>';
+    w.querySelector('textarea').value = t; w.querySelector('button').onclick = () => w.remove(); document.body.appendChild(w); w.querySelector('textarea').select();
+  });
   GM_registerMenuCommand('💰 ดึงรายรับใหม่ตั้งแต่ต้น (ย้อนหลัง ' + INCOME_BACKFILL_MONTHS + ' เดือน)', () => {
     if (!myShop) return alert('เปิดหน้า "รายรับของฉัน" ก่อน แล้วลองใหม่');
     const k = myShop.toLowerCase();
@@ -2212,7 +2219,9 @@ var QRCode=R("index"),EC=R("QRErrorCorrectLevel");(typeof window!=="undefined"?w
         if (typeof url !== 'string' || !/^https?:/.test(url)) throw new Error('ไม่ได้ลิงก์ไฟล์');
         let blob; try { const res = await fetch(url); if (!res.ok) throw 0; blob = await res.blob(); } catch (e) { blob = await gmBlob(url); }
         st('🧾 Lazada ใบกำกับ ' + (i + 1) + '/' + todo.length + ' · อ่านยอด…');
-        const inv = lzParseInv(await lzPdfStrings(await blob.arrayBuffer()));
+        const strs = await lzPdfStrings(await blob.arrayBuffer());
+        let inv; try { inv = lzParseInv(strs); }
+        catch (pe) { GM_setValue('lzFailText', '# ' + x.invoiceNo + ' · ' + new Date().toISOString() + '\n# รายการ: ' + JSON.stringify(x).slice(0, 1500) + '\n# ข้อความใน PDF (' + strs.length + ' ชิ้น, ' + blob.size + ' ไบต์):\n' + strs.join('\n').slice(0, 20000)); throw new Error(pe.message + ' · เมนู Tampermonkey → 🧾 ดูข้อความ PDF Lazada ที่อ่านไม่ได้'); }
         if (inv.date < from) { skip++; continue; }
         st('🧾 Lazada ใบกำกับ ' + (i + 1) + '/' + todo.length + ' · ' + inv.date + ' ฿' + inv.total.toLocaleString() + ' · ส่งเข้า Drive…');
         const sv = await api('lzInvSave', Object.assign({ shop: LZ_SHOP, data: await blobToBase64(blob) }, inv), true);
