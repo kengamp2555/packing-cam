@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Shopee → Packing Cam: ส่งออกคืนสินค้า + รายรับอัตโนมัติ (+ LnwShop)
 // @namespace    packing-cam
-// @version      3.53
+// @version      3.54
 // @description  คืนสินค้า: รับคำขอจากแอป → Export 30 วัน → ส่งเข้า Drive · รายรับ: เปิดหน้า 'รายรับของฉัน' → ดึงไฟล์โอนแล้ว → นำเข้า FIN_ เอง
 // @match        https://seller.shopee.co.th/*
 // @match        https://a.lnwstore.com/*
@@ -2182,6 +2182,10 @@ var QRCode=R("index"),EC=R("QRErrorCorrectLevel");(typeof window!=="undefined"?w
     const r = { type: cn ? 'CN' : 'TI', no: pick(/^(?:Invoice No\.|Credit Note):\s*(\S+)/), date: pick(/^(?:Invoice Date|Date):\s*(\d{4}-\d{2}-\d{2})/),
       period: pick(/^Period:\s*(.+)$/), base: num(after('Total')), vat: num(after('7% (VAT)')), total: num(after('Total (Including Tax)')),
       ref: cn ? after('Refer to Tax Invoice Number#') : '' };
+    // ป้าย VAT ไม่ตรง '7% (VAT)' (Lazada เปลี่ยนรูปแบบ เช่น 'VAT 7%' / '7% VAT') → หาป้ายที่มี VAT + 7% แทน
+    if (!(r.vat > 0)) { const i = a.findIndex(x => /vat/i.test(x) && /7\s*%/.test(x) && !/includ/i.test(x)); const m = i >= 0 ? /([\d,]+\.\d{2})\s*$/.exec(a[i]) : null; const v = m ? num(m[1]) : (i >= 0 ? num(a[i + 1]) : 0); if (v > 0) r.vat = v; }
+    // ยังหาไม่ได้ แต่ ยอดรวม − ฐาน ≈ 7% ของฐาน (คลาดไม่เกิน 0.5 บาท) → ใช้ส่วนต่างเป็น VAT
+    if (!(r.vat > 0) && r.base > 0 && r.total > r.base && Math.abs((r.total - r.base) - r.base * 0.07) <= 0.5) r.vat = Math.round((r.total - r.base) * 100) / 100;
     if (!r.no || !r.date || !(r.base > 0) || Math.abs(r.base + r.vat - r.total) > 0.05) throw new Error('อ่านยอดจาก PDF ไม่ได้ (' + [r.no, r.date, r.base, r.vat, r.total].join(' / ') + ')');
     return r;
   }
